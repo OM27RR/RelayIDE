@@ -1,0 +1,21 @@
+{
+  "name": "innodev_project",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DevSync — Real-Time Collaborative Cloud IDE",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -n SERVER,CLIENT -c yellow,cyan \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "npm --workspace=@devsync/server run dev",
+    "dev:client": "npm --workspace=@devsync/client run dev",
+    "build": "npm --workspace=@devsync/server run build && npm --workspace=@devsync/client run build",
+    "typecheck": "npm --workspace=@devsync/shared run typecheck && npm --workspace=@devsync/server run typecheck && npm --workspace=@devsync/client run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
