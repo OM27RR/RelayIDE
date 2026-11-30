@@ -53,7 +53,21 @@ export function EditorSubBar() {
 
       <div className="flex items-center gap-3">
         <span
-          className={`inline-flex items-center gap-1 ${
+          title={
+            collabStatus === 'connected'
+              ? 'Yjs Live'
+              : collabStatus === 'connecting'
+                ? 'Connecting...'
+                : 'Offline'
+          }
+          aria-label={
+            collabStatus === 'connected'
+              ? 'Yjs Live'
+              : collabStatus === 'connecting'
+                ? 'Connecting'
+                : 'Offline'
+          }
+          className={`inline-flex items-center ${
             collabStatus === 'connected'
               ? 'text-emerald-400'
               : collabStatus === 'connecting'
@@ -62,30 +76,24 @@ export function EditorSubBar() {
           }`}
         >
           {collabStatus === 'disconnected' ? (
-            <WifiOff className="w-3 h-3" />
+            <WifiOff className="w-3.5 h-3.5" />
           ) : (
-            <Wifi className="w-3 h-3" />
+            <Wifi className="w-3.5 h-3.5" />
           )}
-          <span>
-            {collabStatus === 'connected'
-              ? 'Yjs Live'
-              : collabStatus === 'connecting'
-                ? 'Connecting...'
-                : 'Offline'}
-          </span>
         </span>
 
         <button
           type="button"
           onClick={toggleLiveCursors}
-          className="inline-flex items-center gap-1.5 hover:text-[#E6EDF3] transition-colors cursor-pointer"
+          title={`Live Cursors: ${liveCursorsEnabled ? 'On' : 'Off'}`}
+          aria-label={`Live Cursors: ${liveCursorsEnabled ? 'On' : 'Off'}`}
+          className="inline-flex items-center hover:text-[#E6EDF3] transition-colors cursor-pointer"
         >
           <Radio
-            className={`w-3 h-3 ${
+            className={`w-3.5 h-3.5 ${
               liveCursorsEnabled ? 'text-[#818CF8]' : 'text-[#484F58]'
             }`}
           />
-          <span>Live Cursors: {liveCursorsEnabled ? 'On' : 'Off'}</span>
         </button>
 
         <span className="inline-flex items-center gap-1 text-emerald-400">
