@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
 import * as Y from 'yjs';
@@ -27,6 +27,23 @@ export function CodeEditor() {
   const [editorReady, setEditorReady] = useState(false);
 
   const activeFile = files.find((f) => f.id === activeFileId) ?? null;
+
+  const editorOptions = useMemo<Monaco.editor.IStandaloneEditorConstructionOptions>(
+    () => ({
+      readOnly: role === 'viewer',
+      fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontSize: 13,
+      lineHeight: 21,
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      automaticLayout: true,
+      padding: { top: 20 },
+      smoothScrolling: true,
+      renderLineHighlight: 'line',
+      tabSize: 4,
+    }),
+    [role],
+  );
 
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
@@ -75,6 +92,9 @@ export function CodeEditor() {
 
     const model = monaco.editor.createModel('', meta.monacoLanguage, modelUri);
     editor.setModel(model);
+    if (!useWorkspaceStore.getState().identityPromptOpen) {
+      editor.focus();
+    }
 
     const ydoc = new Y.Doc();
     const ytext = ydoc.getText('monaco');
@@ -171,19 +191,7 @@ export function CodeEditor() {
       <Editor
         theme="devsync-dark"
         onMount={handleMount}
-        options={{
-          readOnly: role === 'viewer',
-          fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-          fontSize: 13,
-          lineHeight: 21,
-          minimap: { enabled: false },
-          scrollBeyondLastLine: false,
-          automaticLayout: true,
-          padding: { top: 20 },
-          smoothScrolling: true,
-          renderLineHighlight: 'line',
-          tabSize: 4,
-        }}
+        options={editorOptions}
       />
     </div>
   );

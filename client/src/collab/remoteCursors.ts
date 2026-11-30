@@ -34,6 +34,7 @@ function buildCaretWidget(
   domNode.style.zIndex = '40';
 
   const caretEl = document.createElement('div');
+  caretEl.style.pointerEvents = 'none';
   caretEl.style.position = 'absolute';
   caretEl.style.left = '0px';
   caretEl.style.top = '0px';
@@ -44,6 +45,7 @@ function buildCaretWidget(
 
   const labelEl = document.createElement('div');
   labelEl.textContent = name;
+  labelEl.style.pointerEvents = 'none';
   labelEl.style.position = 'absolute';
   labelEl.style.left = '0px';
   labelEl.style.top = position.lineNumber === 1 ? '21px' : '-16px';
