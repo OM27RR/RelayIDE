@@ -12,6 +12,7 @@ export function useWorkspaceSync(): void {
   const hasJoined = useWorkspaceStore((s) => s.hasJoined);
   const role = useWorkspaceStore((s) => s.role);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
+  const cursorPosition = useWorkspaceStore((s) => s.cursorPosition);
 
   const providerRef = useRef<WebsocketProvider | null>(null);
   const ydocRef = useRef<Y.Doc | null>(null);
@@ -44,6 +45,8 @@ export function useWorkspaceSync(): void {
           color: user.color || '#6366F1',
           role: user.role || 'editor',
           activeFileId: user.activeFileId ?? null,
+          lineNumber: user.lineNumber,
+          column: user.column,
         });
       });
       useWorkspaceStore.getState().setOnlinePeers(peers);
@@ -88,6 +91,8 @@ export function useWorkspaceSync(): void {
       color: localUser.color,
       role,
       activeFileId,
+      lineNumber: cursorPosition.lineNumber,
+      column: cursorPosition.column,
     });
-  }, [hasJoined, localUser, role, activeFileId]);
+  }, [hasJoined, localUser, role, activeFileId, cursorPosition.lineNumber, cursorPosition.column]);
 }

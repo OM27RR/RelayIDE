@@ -32,6 +32,8 @@ export interface OnlinePeer {
   color: string;
   role: CollaboratorRole;
   activeFileId: string | null;
+  lineNumber?: number;
+  column?: number;
 }
 
 interface WorkspaceYjsBridge {

@@ -21,11 +21,7 @@ function sanitizeColor(raw: unknown): string {
   return '#818CF8';
 }
 
-function escapeCssContent(text: string): string {
-  return text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ');
-}
-
-/** Update injected CSS rules so each remote awareness client renders a colored cursor and name pill. */
+/** Update injected CSS rules for remote collaborator line highlights and text selections. */
 export function syncRemoteCursorStyles(awareness: Awareness, localClientId: number): void {
   let styleEl = document.getElementById(CURSOR_STYLE_ELEMENT_ID) as HTMLStyleElement | null;
   if (!styleEl) {
@@ -37,36 +33,16 @@ export function syncRemoteCursorStyles(awareness: Awareness, localClientId: numb
   const rules: string[] = [];
   awareness.getStates().forEach((state, clientId) => {
     if (clientId === localClientId) return;
-    const user = (state as { user?: { name?: unknown; color?: unknown } }).user;
-    const name = typeof user?.name === 'string' && user.name.trim() ? user.name.trim() : 'Peer';
+    const user = (state as { user?: { color?: unknown } }).user;
     const color = sanitizeColor(user?.color);
 
     rules.push(`
       .yRemoteSelection-${clientId} {
         background-color: ${color}33;
       }
-      .yRemoteSelectionHead-${clientId} {
-        position: relative;
-        border-left: 2px solid ${color};
-        height: 100%;
-        box-sizing: border-box;
-      }
-      .yRemoteSelectionHead-${clientId}::after {
-        content: "${escapeCssContent(name)}";
-        position: absolute;
-        top: -17px;
-        left: -2px;
-        background-color: ${color};
-        color: #ffffff;
-        font-family: 'Inter', sans-serif;
-        font-size: 10px;
-        font-weight: 600;
-        line-height: 1;
-        padding: 2px 6px;
-        border-radius: 3px;
-        white-space: nowrap;
-        pointer-events: none;
-        z-index: 30;
+      .yRemoteLine-${clientId} {
+        background-color: ${color}12;
+        box-shadow: inset 2px 0 0 ${color}88;
       }
     `);
   });

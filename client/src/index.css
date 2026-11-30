@@ -20,6 +20,7 @@
 }
 
 .hide-remote-cursors .yRemoteSelection,
-.hide-remote-cursors .yRemoteSelectionHead {
+.hide-remote-cursors .yRemoteLine,
+.hide-remote-cursors .devsync-remote-cursor-widget {
   display: none !important;
 }

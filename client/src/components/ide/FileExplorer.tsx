@@ -275,7 +275,11 @@ export function FileExplorer() {
                             {peer.name}
                           </div>
                           <div className="text-[11px] font-mono text-[#7D8590] truncate">
-                            {viewing ? `Editing ${viewing}` : 'Idle in workspace'}
+                            {viewing
+                              ? `Editing ${viewing}${
+                                  peer.lineNumber ? ` · Ln ${peer.lineNumber}, Col ${peer.column ?? 1}` : ''
+                                }`
+                              : 'Idle in workspace'}
                           </div>
                         </div>
                       </div>

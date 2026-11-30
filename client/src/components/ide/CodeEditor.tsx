@@ -4,11 +4,8 @@ import type * as Monaco from 'monaco-editor';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { MonacoBinding } from 'y-monaco';
-import {
-  clearRemoteCursorStyles,
-  getYjsWsUrl,
-  syncRemoteCursorStyles,
-} from '@/collab/yjsClient';
+import { attachRemoteCursors } from '@/collab/remoteCursors';
+import { getYjsWsUrl } from '@/collab/yjsClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getLanguageMeta } from '@/utils/languageMeta';
 
@@ -101,37 +98,40 @@ export function CodeEditor() {
     const onStatus = ({ status }: { status: 'connected' | 'disconnected' | 'connecting' }) => {
       setCollabStatus(status);
     };
-    const onAwarenessChange = () => {
-      syncRemoteCursorStyles(provider.awareness, ydoc.clientID);
-    };
     const onTextChange = () => {
       updateFileContent(activeFile.id, ytext.toString());
     };
 
     provider.on('status', onStatus);
-    provider.awareness.on('change', onAwarenessChange);
     ytext.observe(onTextChange);
 
-    const binding = new MonacoBinding(
+    // Pass null awareness so MonacoBinding handles CRDT text only without leaking cursor listeners.
+    const binding = new MonacoBinding(ytext, model, new Set([editor]), null);
+    const detachCursors = attachRemoteCursors(
+      editor,
+      monaco,
+      ydoc,
       ytext,
       model,
-      new Set([editor]),
       provider.awareness,
     );
 
     return () => {
+      detachCursors();
       ytext.unobserve(onTextChange);
-      provider.awareness.off('change', onAwarenessChange);
       provider.off('status', onStatus);
-      binding.destroy();
+      if (!model.isDisposed()) {
+        binding.destroy();
+      }
       provider.destroy();
       ydoc.destroy();
       providerRef.current = null;
-      clearRemoteCursorStyles();
       if (editor.getModel() === model) {
         editor.setModel(null);
       }
-      model.dispose();
+      if (!model.isDisposed()) {
+        model.dispose();
+      }
     };
   }, [activeFile?.id, editorReady, projectId, setCollabStatus, updateFileContent]);
 
@@ -153,23 +153,21 @@ export function CodeEditor() {
     monaco.editor.setModelLanguage(model, meta.monacoLanguage);
   }, [activeFile?.name]);
 
-  if (!activeFile) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-2 bg-[#0D0F12] text-xs text-[#7D8590]">
-        <span>No file open</span>
-        <span className="text-[11px] text-[#484F58]">
-          Create a file from the Explorer to start coding.
-        </span>
-      </div>
-    );
-  }
-
   return (
     <div
-      className={`flex-1 min-h-0 bg-[#0D0F12] ${
+      className={`relative flex-1 min-h-0 bg-[#0D0F12] ${
         liveCursorsEnabled ? '' : 'hide-remote-cursors'
       }`}
     >
+      {!activeFile && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0D0F12] text-xs text-[#7D8590]">
+          <span>No file open</span>
+          <span className="text-[11px] text-[#484F58]">
+            Create a file from the Explorer to start coding.
+          </span>
+        </div>
+      )}
+
       <Editor
         theme="devsync-dark"
         onMount={handleMount}
