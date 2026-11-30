@@ -12,6 +12,11 @@
   .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #272c36 #0d0f12;
+  }
 }
 
 .remote-cursor-aarav {

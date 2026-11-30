@@ -6,14 +6,18 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 export function TerminalPane() {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const bottomHeight = useWorkspaceStore((s) => s.bottomHeight);
   const bottomTab = useWorkspaceStore((s) => s.bottomTab);
   const bottomCollapsed = useWorkspaceStore((s) => s.bottomCollapsed);
 
+  const isVisible = bottomTab === 'terminal' && !bottomCollapsed;
+
   useEffect(() => {
+    if (!isVisible || termRef.current) return;
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || el.clientWidth === 0 || el.clientHeight === 0) return;
 
     const term = new Terminal({
       cursorBlink: true,
@@ -29,13 +33,12 @@ export function TerminalPane() {
     term.loadAddon(fitAddon);
     term.open(el);
     fitAddon.fit();
-    fitAddonRef.current = fitAddon;
 
     term.writeln('\x1b[38;5;105mDevSync Sandbox Terminal\x1b[0m (Stage 1 local shell preview)');
     term.write('\x1b[32malgolab\x1b[0m$ ');
 
     let lineBuffer = '';
-    const disposable = term.onData((data) => {
+    term.onData((data) => {
       if (data === '\r') {
         term.writeln('');
         if (lineBuffer.trim() === 'clear') {
@@ -56,22 +59,32 @@ export function TerminalPane() {
       }
     });
 
-    const onResize = () => fitAddon.fit();
-    window.addEventListener('resize', onResize);
+    termRef.current = term;
+    fitAddonRef.current = fitAddon;
+  }, [isVisible]);
 
+  useEffect(() => {
+    const safeFit = () => {
+      const el = containerRef.current;
+      if (el && el.clientWidth > 0 && el.clientHeight > 0) {
+        fitAddonRef.current?.fit();
+      }
+    };
+
+    if (isVisible) {
+      window.requestAnimationFrame(safeFit);
+    }
+    window.addEventListener('resize', safeFit);
+    return () => window.removeEventListener('resize', safeFit);
+  }, [bottomHeight, isVisible]);
+
+  useEffect(() => {
     return () => {
-      window.removeEventListener('resize', onResize);
-      disposable.dispose();
-      term.dispose();
+      termRef.current?.dispose();
+      termRef.current = null;
       fitAddonRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    if (bottomTab === 'terminal' && !bottomCollapsed) {
-      window.requestAnimationFrame(() => fitAddonRef.current?.fit());
-    }
-  }, [bottomHeight, bottomTab, bottomCollapsed]);
 
   return <div ref={containerRef} className="h-full w-full p-2 bg-[#0D0F12]" />;
 }
