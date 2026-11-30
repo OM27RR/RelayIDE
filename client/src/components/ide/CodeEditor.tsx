@@ -51,6 +51,7 @@ export function CodeEditor() {
       smoothScrolling: true,
       renderLineHighlight: 'line',
       tabSize: 4,
+      insertSpaces: true,
       quickSuggestions: { other: 'on', comments: 'off', strings: 'off' },
       tabCompletion: 'on',
       snippetSuggestions: 'top',
