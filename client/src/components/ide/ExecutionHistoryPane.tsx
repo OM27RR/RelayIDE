@@ -6,6 +6,14 @@ export function ExecutionHistoryPane() {
   const activeExecutionId = useWorkspaceStore((s) => s.activeExecutionId);
   const setActiveExecutionId = useWorkspaceStore((s) => s.setActiveExecutionId);
 
+  if (executions.length === 0) {
+    return (
+      <div className="p-3 text-xs font-mono text-[#7D8590]">
+        No executions yet.
+      </div>
+    );
+  }
+
   return (
     <div className="h-full overflow-y-auto divide-y divide-[#1F242D]/60">
       {executions.map((record) => {

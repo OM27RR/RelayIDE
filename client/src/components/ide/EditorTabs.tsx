@@ -9,6 +9,8 @@ export function EditorTabs() {
   const openFile = useWorkspaceStore((s) => s.openFile);
   const closeTab = useWorkspaceStore((s) => s.closeTab);
 
+  if (openTabIds.length === 0) return null;
+
   return (
     <div className="h-9 shrink-0 border-b border-[#1F242D] bg-[#0F1116] flex items-center overflow-x-auto select-none">
       {openTabIds.map((id) => {

@@ -80,8 +80,11 @@ export function CodeEditor() {
 
   if (!activeFile) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-[#0D0F12] text-xs text-[#7D8590]">
-        Select a file from the Explorer to start coding.
+      <div className="flex-1 flex flex-col items-center justify-center gap-2 bg-[#0D0F12] text-xs text-[#7D8590]">
+        <span>No file open</span>
+        <span className="text-[11px] text-[#484F58]">
+          Create a file from the Explorer to start coding.
+        </span>
       </div>
     );
   }

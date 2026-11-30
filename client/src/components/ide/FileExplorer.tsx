@@ -175,9 +175,39 @@ export function FileExplorer() {
           )}
 
           <div className="flex-1 overflow-y-auto py-1">
-            {rootNodes.map((node) => (
-              <SidebarTreeNode key={node.id} node={node} depth={0} />
-            ))}
+            {rootNodes.length === 0 && !creatingType ? (
+              <div className="px-3 py-6 text-center space-y-2.5">
+                <p className="text-xs text-[#7D8590]">No files in workspace yet.</p>
+                {role !== 'viewer' && (
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreatingType('file');
+                        setDraftName('');
+                      }}
+                      className="px-2.5 py-1 rounded bg-[#161920] border border-[#1F242D] hover:border-[#30363D] text-[11px] text-[#E6EDF3] cursor-pointer"
+                    >
+                      + New File
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreatingType('folder');
+                        setDraftName('');
+                      }}
+                      className="px-2.5 py-1 rounded bg-[#161920] border border-[#1F242D] hover:border-[#30363D] text-[11px] text-[#E6EDF3] cursor-pointer"
+                    >
+                      + Folder
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              rootNodes.map((node) => (
+                <SidebarTreeNode key={node.id} node={node} depth={0} />
+              ))
+            )}
           </div>
         </>
       )}
