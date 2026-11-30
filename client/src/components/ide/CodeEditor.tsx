@@ -8,6 +8,7 @@ import { attachRemoteCursors } from '@/collab/remoteCursors';
 import { bindYTextToMonaco } from '@/collab/yMonacoTextBinding';
 import { getYjsWsUrl } from '@/collab/yjsClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { registerBoilerplateProviders } from '@/utils/boilerplateSnippets';
 import { validateModelSyntax } from '@/utils/languageDiagnostics';
 import { getLanguageMeta } from '@/utils/languageMeta';
 
@@ -50,6 +51,9 @@ export function CodeEditor() {
       smoothScrolling: true,
       renderLineHighlight: 'line',
       tabSize: 4,
+      quickSuggestions: { other: 'on', comments: 'off', strings: 'off' },
+      tabCompletion: 'on',
+      snippetSuggestions: 'top',
     }),
     [role],
   );
@@ -57,6 +61,8 @@ export function CodeEditor() {
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
+
+    registerBoilerplateProviders(monaco);
 
     monaco.editor.defineTheme('devsync-dark', {
       base: 'vs-dark',
@@ -122,7 +128,6 @@ export function CodeEditor() {
     const ydoc = new Y.Doc();
     const idbPersistence = new IndexeddbPersistence(`editor-${room}`, ydoc);
     const ytext = ydoc.getText('monaco');
-    const ymeta = ydoc.getMap<boolean>('meta');
 
     const provider = new WebsocketProvider(getYjsWsUrl(), room, ydoc);
     providerRef.current = provider;
@@ -172,41 +177,10 @@ export function CodeEditor() {
 
     const diagContentDisposable = model.onDidChangeContent(scheduleDiagnostics);
 
-    const trySeedBoilerplate = () => {
-      const currentUserId = useWorkspaceStore.getState().localUser.userId;
-      const isCreator = !activeFile.ownerId || activeFile.ownerId === currentUserId;
-      if (!isCreator) return;
-      if (ymeta.get('initialized') || ytext.length > 0) return;
-
-      ydoc.transact(() => {
-        if (!ymeta.get('initialized') && ytext.length === 0) {
-          ymeta.set('initialized', true);
-          ytext.insert(0, meta.template);
-        }
-      }, 'template');
-    };
-
     let idleTimer: number | undefined;
-    let offlineSeedTimer: number | undefined;
-    let wsSynced = false;
-
-    const onIdbSynced = () => {
-      if (wsSynced) return;
-      offlineSeedTimer = window.setTimeout(() => {
-        if (!wsSynced && !provider.wsconnected) {
-          trySeedBoilerplate();
-          runDiagnostics();
-        }
-      }, 1500);
-    };
-    idbPersistence.once('synced', onIdbSynced);
 
     const onSync = (isSynced: boolean) => {
-      if (!isSynced) return;
-      wsSynced = true;
-      if (offlineSeedTimer !== undefined) window.clearTimeout(offlineSeedTimer);
-      trySeedBoilerplate();
-      runDiagnostics();
+      if (isSynced) runDiagnostics();
     };
 
     const onStatus = ({ status }: { status: 'connected' | 'disconnected' | 'connecting' }) => {
@@ -215,7 +189,7 @@ export function CodeEditor() {
 
     const onTextChange = (_event: Y.YTextEvent, tr: Y.Transaction) => {
       updateFileContent(activeFile.id, ytext.toString());
-      if (!tr.local || tr.origin === 'template') return;
+      if (!tr.local) return;
       provider.awareness.setLocalStateField('status', 'typing');
       setLocalTypingStatus('typing');
       if (idleTimer !== undefined) window.clearTimeout(idleTimer);
@@ -244,7 +218,6 @@ export function CodeEditor() {
 
     return () => {
       if (idleTimer !== undefined) window.clearTimeout(idleTimer);
-      if (offlineSeedTimer !== undefined) window.clearTimeout(offlineSeedTimer);
       if (diagTimer !== undefined) window.clearTimeout(diagTimer);
       setLocalTypingStatus('idle');
       setDiagnostics(0, null);
@@ -273,7 +246,6 @@ export function CodeEditor() {
   }, [
     activeFile?.id,
     activeFile?.name,
-    activeFile?.ownerId,
     editorReady,
     projectId,
     setCollabStatus,
