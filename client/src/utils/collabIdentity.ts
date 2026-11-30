@@ -15,28 +15,36 @@ export const COLLAB_COLORS = [
   '#8B5CF6',
 ];
 
-function pickColorForName(name: string): string {
-  if (name.toLowerCase() === 'om') return '#6366F1';
+export function pickColorForName(name: string): string {
+  const clean = name.trim().toLowerCase();
+  if (clean === 'om') return '#6366F1';
   let hash = 0;
-  for (let i = 0; i < name.length; i += 1) {
-    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  for (let i = 0; i < clean.length; i += 1) {
+    hash = (hash * 31 + clean.charCodeAt(i)) | 0;
   }
   return COLLAB_COLORS[Math.abs(hash) % COLLAB_COLORS.length];
 }
 
-/** Resolve or initialize a per-tab collaborator identity (defaults to Om). */
-export function getInitialLocalUser(): LocalCollabUser {
+export function buildLocalUser(name: string, color?: string): LocalCollabUser {
+  const cleanName = name.trim();
+  const slug = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user';
+  const uniqueSuffix = Math.random().toString(36).slice(2, 6);
+  return {
+    userId: `user-${slug}-${uniqueSuffix}`,
+    name: cleanName,
+    color: color || pickColorForName(cleanName),
+  };
+}
+
+/** Return the tab's saved collaborator identity if already joined, otherwise null. */
+export function getStoredLocalUser(): LocalCollabUser | null {
   const params = new URLSearchParams(window.location.search);
   const queryName = params.get('user')?.trim();
   const queryColor = params.get('color')?.trim();
 
   if (queryName) {
-    const user: LocalCollabUser = {
-      userId: `user-${queryName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'guest'}`,
-      name: queryName,
-      color: queryColor || pickColorForName(queryName),
-    };
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+    const user = buildLocalUser(queryName, queryColor || undefined);
+    saveLocalUser(user);
     return user;
   }
 
@@ -52,13 +60,7 @@ export function getInitialLocalUser(): LocalCollabUser {
     // Ignore invalid sessionStorage data
   }
 
-  const fallback: LocalCollabUser = {
-    userId: 'user-om',
-    name: 'Om',
-    color: '#6366F1',
-  };
-  window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(fallback));
-  return fallback;
+  return null;
 }
 
 export function saveLocalUser(user: LocalCollabUser): void {

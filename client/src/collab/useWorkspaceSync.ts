@@ -9,6 +9,7 @@ import { useWorkspaceStore, type OnlinePeer } from '@/stores/useWorkspaceStore';
 export function useWorkspaceSync(): void {
   const projectId = useWorkspaceStore((s) => s.projectId);
   const localUser = useWorkspaceStore((s) => s.localUser);
+  const hasJoined = useWorkspaceStore((s) => s.hasJoined);
   const role = useWorkspaceStore((s) => s.role);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
 
@@ -80,7 +81,7 @@ export function useWorkspaceSync(): void {
 
   useEffect(() => {
     const provider = providerRef.current;
-    if (!provider) return;
+    if (!provider || !hasJoined) return;
     provider.awareness.setLocalStateField('user', {
       userId: localUser.userId,
       name: localUser.name,
@@ -88,5 +89,5 @@ export function useWorkspaceSync(): void {
       role,
       activeFileId,
     });
-  }, [localUser, role, activeFileId]);
+  }, [hasJoined, localUser, role, activeFileId]);
 }

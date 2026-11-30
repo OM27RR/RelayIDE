@@ -8,6 +8,7 @@ import { CodeEditor } from '@/components/ide/CodeEditor';
 import { BottomPanel } from '@/components/ide/BottomPanel';
 import { ShareModal } from '@/components/ide/ShareModal';
 import { QuickOpenModal } from '@/components/ide/QuickOpenModal';
+import { JoinWorkspaceModal } from '@/components/ide/JoinWorkspaceModal';
 
 export function WorkspacePage() {
   useWorkspaceSync();
@@ -30,6 +31,7 @@ export function WorkspacePage() {
 
       <ShareModal />
       <QuickOpenModal />
+      <JoinWorkspaceModal />
     </div>
   );
 }

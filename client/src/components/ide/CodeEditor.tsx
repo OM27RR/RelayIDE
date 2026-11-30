@@ -18,6 +18,7 @@ export function CodeEditor() {
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
   const role = useWorkspaceStore((s) => s.role);
   const localUser = useWorkspaceStore((s) => s.localUser);
+  const hasJoined = useWorkspaceStore((s) => s.hasJoined);
   const liveCursorsEnabled = useWorkspaceStore((s) => s.liveCursorsEnabled);
   const updateFileContent = useWorkspaceStore((s) => s.updateFileContent);
   const setCursorPosition = useWorkspaceStore((s) => s.setCursorPosition);
@@ -89,11 +90,13 @@ export function CodeEditor() {
 
     setCollabStatus('connecting');
 
-    const userState = useWorkspaceStore.getState().localUser;
-    provider.awareness.setLocalStateField('user', {
-      name: userState.name,
-      color: userState.color,
-    });
+    const { localUser: userState, hasJoined: joined } = useWorkspaceStore.getState();
+    if (joined) {
+      provider.awareness.setLocalStateField('user', {
+        name: userState.name,
+        color: userState.color,
+      });
+    }
 
     const onStatus = ({ status }: { status: 'connected' | 'disconnected' | 'connecting' }) => {
       setCollabStatus(status);
@@ -134,12 +137,12 @@ export function CodeEditor() {
 
   useEffect(() => {
     const provider = providerRef.current;
-    if (!provider) return;
+    if (!provider || !hasJoined) return;
     provider.awareness.setLocalStateField('user', {
       name: localUser.name,
       color: localUser.color,
     });
-  }, [localUser.name, localUser.color]);
+  }, [hasJoined, localUser.name, localUser.color]);
 
   useEffect(() => {
     const editor = editorRef.current;

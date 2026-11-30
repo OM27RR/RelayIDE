@@ -15,7 +15,8 @@ import {
 } from '@/data/mockWorkspace';
 import type { CollabConnectionStatus } from '@/collab/yjsClient';
 import {
-  getInitialLocalUser,
+  buildLocalUser,
+  getStoredLocalUser,
   saveLocalUser,
   type LocalCollabUser,
 } from '@/utils/collabIdentity';
@@ -47,6 +48,8 @@ interface WorkspaceState {
   projectId: string;
   projectName: string;
   localUser: LocalCollabUser;
+  hasJoined: boolean;
+  identityPromptOpen: boolean;
   role: CollaboratorRole;
   collaborators: ProjectCollaborator[];
   onlinePeers: OnlinePeer[];
@@ -72,6 +75,8 @@ interface WorkspaceState {
   yjsBridge: WorkspaceYjsBridge | null;
 
   setLocalUser: (patch: Partial<LocalCollabUser>) => void;
+  joinWorkspace: (name: string, color?: string) => void;
+  setIdentityPromptOpen: (open: boolean) => void;
   setCollabStatus: (status: CollabConnectionStatus) => void;
   setOnlinePeers: (peers: OnlinePeer[]) => void;
   setYjsBridge: (bridge: WorkspaceYjsBridge | null) => void;
@@ -112,10 +117,18 @@ function collectDescendantIds(rootId: string, files: FileNode[]): Set<string> {
   return ids;
 }
 
+const storedUser = getStoredLocalUser();
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   projectId: INITIAL_PROJECT.id,
   projectName: INITIAL_PROJECT.name,
-  localUser: getInitialLocalUser(),
+  localUser: storedUser ?? {
+    userId: 'user-pending',
+    name: 'Guest',
+    color: '#6366F1',
+  },
+  hasJoined: storedUser !== null,
+  identityPromptOpen: storedUser === null,
   role: 'owner',
   collaborators: INITIAL_COLLABORATORS,
   onlinePeers: [],
@@ -143,8 +156,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setLocalUser: (patch) => {
     const nextUser: LocalCollabUser = { ...get().localUser, ...patch };
     saveLocalUser(nextUser);
-    set({ localUser: nextUser });
+    set({ localUser: nextUser, hasJoined: true });
   },
+
+  joinWorkspace: (name, color) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const nextUser = buildLocalUser(clean, color);
+    saveLocalUser(nextUser);
+    set({
+      localUser: nextUser,
+      hasJoined: true,
+      identityPromptOpen: false,
+    });
+  },
+
+  setIdentityPromptOpen: (identityPromptOpen) => set({ identityPromptOpen }),
 
   setCollabStatus: (collabStatus) => set({ collabStatus }),
 
