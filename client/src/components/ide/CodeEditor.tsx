@@ -75,6 +75,9 @@ export function CodeEditor() {
       },
     });
     monaco.editor.setTheme('devsync-dark');
+    void document.fonts?.ready.then(() => {
+      monaco.editor.remeasureFonts();
+    });
 
     editor.onDidChangeCursorPosition((e) => {
       setCursorPosition({
@@ -102,6 +105,8 @@ export function CodeEditor() {
     if (existingModel) existingModel.dispose();
 
     const model = monaco.editor.createModel('', defaultMeta.monacoLanguage, modelUri);
+    // Force LF (\n) on all OSes so Windows CRLF (\r\n) never desyncs Yjs offsets from macOS/Linux.
+    model.setEOL(monaco.editor.EndOfLineSequence.LF);
     editor.setModel(model);
 
     const room = `file:${projectId}:${activeFile.id}`;

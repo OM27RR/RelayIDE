@@ -8,10 +8,24 @@ interface SavedSelection {
 }
 
 const MONACO_INPUT_ORIGIN = Symbol('monaco-input');
+const EOL_NORMALIZE_ORIGIN = Symbol('eol-normalize');
+
+/** Strip stray \r characters from Y.Text so Windows CRLF never desyncs offsets from LF peers. */
+function stripCarriageReturns(ytext: Y.Text, ydoc: Y.Doc): void {
+  const raw = ytext.toString();
+  if (!raw.includes('\r')) return;
+  ydoc.transact(() => {
+    for (let i = raw.length - 1; i >= 0; i -= 1) {
+      if (raw[i] === '\r') {
+        ytext.delete(i, 1);
+      }
+    }
+  }, EOL_NORMALIZE_ORIGIN);
+}
 
 /**
  * Bind a Y.Text CRDT to a Monaco ITextModel using left-associated (assoc = -1)
- * relative positions so remote edits never drag another user's cursor forward.
+ * relative positions and normalized LF line endings across Windows/macOS/Linux.
  */
 export function bindYTextToMonaco(
   ytext: Y.Text,
@@ -24,6 +38,8 @@ export function bindYTextToMonaco(
   let applyingLocal = false;
   let savedSelection: SavedSelection | null = null;
   let destroyed = false;
+
+  model.setEOL(monaco.editor.EndOfLineSequence.LF);
 
   const beforeAllTransactions = () => {
     if (applyingLocal || editor.getModel() !== model) {
@@ -53,8 +69,18 @@ export function bindYTextToMonaco(
       return;
     }
 
+    if (event.transaction.origin !== EOL_NORMALIZE_ORIGIN && ytext.toString().includes('\r')) {
+      queueMicrotask(() => {
+        if (!destroyed) stripCarriageReturns(ytext, ydoc);
+      });
+    }
+
     applyingRemote = true;
     try {
+      if (model.getEndOfLineSequence() !== monaco.editor.EndOfLineSequence.LF) {
+        model.setEOL(monaco.editor.EndOfLineSequence.LF);
+      }
+
       let index = 0;
       event.delta.forEach((op) => {
         if (op.retain !== undefined) {
@@ -67,7 +93,7 @@ export function bindYTextToMonaco(
             pos.lineNumber,
             pos.column,
           );
-          const text = typeof op.insert === 'string' ? op.insert : '';
+          const text = (typeof op.insert === 'string' ? op.insert : '').replace(/\r\n?/g, '\n');
           model.applyEdits([{ range, text }]);
           index += text.length;
         } else if (op.delete !== undefined) {
@@ -118,7 +144,7 @@ export function bindYTextToMonaco(
     }
   };
 
-  // Initialize model with existing Y.Text contents if non-empty.
+  stripCarriageReturns(ytext, ydoc);
   const initialValue = ytext.toString();
   if (model.getValue() !== initialValue) {
     applyingRemote = true;
@@ -142,7 +168,8 @@ export function bindYTextToMonaco(
             ytext.delete(change.rangeOffset, change.rangeLength);
           }
           if (change.text.length > 0) {
-            ytext.insert(change.rangeOffset, change.text);
+            const normalized = change.text.replace(/\r\n?/g, '\n');
+            ytext.insert(change.rangeOffset, normalized);
           }
         });
       }, MONACO_INPUT_ORIGIN);

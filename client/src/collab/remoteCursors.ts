@@ -239,6 +239,7 @@ export function attachRemoteCursors(
   const cursorDisposable = editor.onDidChangeCursorSelection(publishSelection);
   awareness.on('change', renderRemoteCursors);
   ytext.observe(onYTextChange);
+  ydoc.on('afterAllTransactions', renderRemoteCursors);
 
   // Broadcast initial cursor position immediately on join/open.
   publishSelection();
@@ -248,6 +249,7 @@ export function attachRemoteCursors(
     cursorDisposable.dispose();
     awareness.off('change', renderRemoteCursors);
     ytext.unobserve(onYTextChange);
+    ydoc.off('afterAllTransactions', renderRemoteCursors);
     decorations.clear();
     widgets.forEach((entry) => editor.removeContentWidget(entry.widget));
     widgets.clear();
