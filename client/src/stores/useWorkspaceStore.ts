@@ -74,6 +74,7 @@ interface WorkspaceState {
   isRunning: boolean;
   shareModalOpen: boolean;
   quickOpenVisible: boolean;
+  removalNotice: string | null;
   yjsBridge: WorkspaceYjsBridge | null;
 
   setLocalUser: (patch: Partial<LocalCollabUser>) => void;
@@ -83,6 +84,10 @@ interface WorkspaceState {
   setOnlinePeers: (peers: OnlinePeer[]) => void;
   setYjsBridge: (bridge: WorkspaceYjsBridge | null) => void;
   setFilesFromYjs: (files: FileNode[]) => void;
+  removeMemberFromFile: (fileId: string, userId: string) => void;
+  restoreMemberToFile: (fileId: string, userId: string) => void;
+  claimFileOwnership: (fileId: string) => void;
+  dismissRemovalNotice: () => void;
   setRole: (role: CollaboratorRole) => void;
   setActivityTab: (tab: ActivityTab) => void;
   toggleSidebar: () => void;
@@ -153,6 +158,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   isRunning: false,
   shareModalOpen: false,
   quickOpenVisible: false,
+  removalNotice: null,
   yjsBridge: null,
 
   setLocalUser: (patch) => {
@@ -183,18 +189,94 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   setFilesFromYjs: (nextFiles) =>
     set((state) => {
-      const validIds = new Set(nextFiles.map((f) => f.id));
-      const nextTabs = state.openTabIds.filter((id) => validIds.has(id));
+      const myId = state.localUser.userId;
+      const accessibleIds = new Set(
+        nextFiles
+          .filter((f) => !f.removedUserIds?.includes(myId))
+          .map((f) => f.id),
+      );
+      const removedActiveFile = state.activeFileId
+        ? nextFiles.find(
+            (f) => f.id === state.activeFileId && f.removedUserIds?.includes(myId),
+          )
+        : undefined;
+
+      const nextTabs = state.openTabIds.filter((id) => accessibleIds.has(id));
       const nextActive =
-        state.activeFileId && validIds.has(state.activeFileId)
+        state.activeFileId && accessibleIds.has(state.activeFileId)
           ? state.activeFileId
           : nextTabs[0] ?? null;
+
       return {
         files: nextFiles,
         openTabIds: nextTabs,
         activeFileId: nextActive,
+        removalNotice: removedActiveFile
+          ? `You were removed from "${removedActiveFile.name}" by ${
+              removedActiveFile.ownerName || 'the file owner'
+            }.`
+          : state.removalNotice,
       };
     }),
+
+  removeMemberFromFile: (fileId, targetUserId) => {
+    const { files, localUser, yjsBridge } = get();
+    const target = files.find((f) => f.id === fileId);
+    if (!target || target.ownerId !== localUser.userId) return;
+    if (targetUserId === target.ownerId) return;
+
+    const existingRemoved = target.removedUserIds ?? [];
+    if (existingRemoved.includes(targetUserId)) return;
+
+    const updated: FileNode = {
+      ...target,
+      removedUserIds: [...existingRemoved, targetUserId],
+      updatedAt: new Date().toISOString(),
+    };
+
+    yjsBridge?.upsertFile(updated);
+    set((state) => ({
+      files: state.files.map((f) => (f.id === fileId ? updated : f)),
+    }));
+  },
+
+  restoreMemberToFile: (fileId, targetUserId) => {
+    const { files, localUser, yjsBridge } = get();
+    const target = files.find((f) => f.id === fileId);
+    if (!target || target.ownerId !== localUser.userId) return;
+
+    const updated: FileNode = {
+      ...target,
+      removedUserIds: (target.removedUserIds ?? []).filter((id) => id !== targetUserId),
+      updatedAt: new Date().toISOString(),
+    };
+
+    yjsBridge?.upsertFile(updated);
+    set((state) => ({
+      files: state.files.map((f) => (f.id === fileId ? updated : f)),
+    }));
+  },
+
+  claimFileOwnership: (fileId) => {
+    const { files, localUser, yjsBridge } = get();
+    const target = files.find((f) => f.id === fileId);
+    if (!target || target.ownerId) return;
+
+    const updated: FileNode = {
+      ...target,
+      ownerId: localUser.userId,
+      ownerName: localUser.name,
+      removedUserIds: target.removedUserIds ?? [],
+      updatedAt: new Date().toISOString(),
+    };
+
+    yjsBridge?.upsertFile(updated);
+    set((state) => ({
+      files: state.files.map((f) => (f.id === fileId ? updated : f)),
+    }));
+  },
+
+  dismissRemovalNotice: () => set({ removalNotice: null }),
 
   setRole: (role) => set({ role }),
 
@@ -218,7 +300,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   openFile: (fileId) =>
     set((state) => {
-      const target = state.files.find((f) => f.id === fileId && f.type === 'file');
+      const target = state.files.find(
+        (f) =>
+          f.id === fileId &&
+          f.type === 'file' &&
+          !f.removedUserIds?.includes(state.localUser.userId),
+      );
       if (!target) return state;
       const openTabIds = state.openTabIds.includes(fileId)
         ? state.openTabIds
@@ -254,7 +341,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   createNode: (rawName, type, parentId) => {
     const name = rawName.trim();
-    if (!name || get().role === 'viewer') return;
+    const { role, localUser } = get();
+    if (!name || role === 'viewer') return;
     const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
     const meta = type === 'file' ? getLanguageMeta(name) : null;
@@ -265,6 +353,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       parentId,
       language: meta?.supportedLanguage,
       updatedAt: now,
+      ownerId: localUser.userId,
+      ownerName: localUser.name,
+      removedUserIds: [],
     };
 
     get().yjsBridge?.upsertFile(newNode);

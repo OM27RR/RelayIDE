@@ -32,6 +32,9 @@ export interface FileNode {
   parentId: string | null;
   language?: string;
   updatedAt: string;
+  ownerId?: string;
+  ownerName?: string;
+  removedUserIds?: string[];
 }
 
 export interface Project {

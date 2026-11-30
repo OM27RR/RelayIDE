@@ -6,8 +6,10 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  RotateCcw,
   Sparkles,
   Trash2,
+  UserMinus,
 } from 'lucide-react';
 import type { FileNode, FileNodeType } from '@devsync/shared';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
@@ -22,6 +24,7 @@ function sortNodes(nodes: FileNode[]): FileNode[] {
 
 function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
   const files = useWorkspaceStore((s) => s.files);
+  const localUser = useWorkspaceStore((s) => s.localUser);
   const expandedFolderIds = useWorkspaceStore((s) => s.expandedFolderIds);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
   const role = useWorkspaceStore((s) => s.role);
@@ -32,8 +35,16 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
   const isFolder = node.type === 'folder';
   const isExpanded = expandedFolderIds.includes(node.id);
   const isActive = activeFileId === node.id;
+  const canDelete =
+    role !== 'viewer' && (!node.ownerId || node.ownerId === localUser.userId);
   const children = isFolder
-    ? sortNodes(files.filter((f) => f.parentId === node.id))
+    ? sortNodes(
+        files.filter(
+          (f) =>
+            f.parentId === node.id &&
+            !f.removedUserIds?.includes(localUser.userId),
+        ),
+      )
     : [];
   const meta = !isFolder ? getLanguageMeta(node.name) : null;
 
@@ -72,7 +83,7 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
           <span className="truncate">{node.name}</span>
         </div>
 
-        {role !== 'viewer' && (
+        {canDelete && (
           <button
             type="button"
             title={`Delete ${node.name}`}
@@ -100,11 +111,16 @@ export function FileExplorer() {
   const activityTab = useWorkspaceStore((s) => s.activityTab);
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen);
   const files = useWorkspaceStore((s) => s.files);
+  const activeFileId = useWorkspaceStore((s) => s.activeFileId);
+  const localUser = useWorkspaceStore((s) => s.localUser);
   const onlinePeers = useWorkspaceStore((s) => s.onlinePeers);
   const collaborators = useWorkspaceStore((s) => s.collaborators);
   const role = useWorkspaceStore((s) => s.role);
   const createNode = useWorkspaceStore((s) => s.createNode);
   const openFile = useWorkspaceStore((s) => s.openFile);
+  const removeMemberFromFile = useWorkspaceStore((s) => s.removeMemberFromFile);
+  const restoreMemberToFile = useWorkspaceStore((s) => s.restoreMemberToFile);
+  const claimFileOwnership = useWorkspaceStore((s) => s.claimFileOwnership);
 
   const [creatingType, setCreatingType] = useState<FileNodeType | null>(null);
   const [draftName, setDraftName] = useState('');
@@ -112,7 +128,16 @@ export function FileExplorer() {
 
   if (!sidebarOpen) return null;
 
-  const rootNodes = sortNodes(files.filter((f) => f.parentId === null));
+  const accessibleFiles = files.filter(
+    (f) => !f.removedUserIds?.includes(localUser.userId),
+  );
+  const activeFile = accessibleFiles.find((f) => f.id === activeFileId) ?? null;
+  const isActiveFileOwner = Boolean(
+    activeFile && activeFile.ownerId === localUser.userId,
+  );
+  const rootNodes = sortNodes(
+    accessibleFiles.filter((f) => f.parentId === null),
+  );
 
   const submitDraft = () => {
     if (creatingType && draftName.trim()) {
@@ -229,7 +254,7 @@ export function FileExplorer() {
             />
           </div>
           <div className="flex-1 overflow-y-auto px-1">
-            {files
+            {accessibleFiles
               .filter(
                 (f) =>
                   f.type === 'file' &&
@@ -251,15 +276,53 @@ export function FileExplorer() {
 
       {activityTab === 'collaborators' && (
         <div className="flex flex-col h-full">
-          <div className="h-9 px-3 flex items-center border-b border-[#1F242D]/60">
+          <div className="h-9 px-3 flex items-center justify-between border-b border-[#1F242D]/60">
             <span className="text-[11px] font-semibold tracking-wider text-[#7D8590]">
               ACTIVE NOW ({onlinePeers.length || collaborators.length})
             </span>
           </div>
-          <div className="p-2 space-y-1.5">
+
+          {activeFile && (
+            <div className="px-3 py-2 border-b border-[#1F242D]/60 bg-[#0D0F12]/60 flex items-center justify-between gap-2 text-[11px]">
+              <div className="min-w-0">
+                <div className="font-mono text-[#E6EDF3] truncate">
+                  {activeFile.name}
+                </div>
+                <div className="text-[#7D8590] truncate">
+                  {activeFile.ownerName
+                    ? `Owner: ${activeFile.ownerName}`
+                    : 'No owner assigned'}
+                </div>
+              </div>
+              {!activeFile.ownerId && (
+                <button
+                  type="button"
+                  onClick={() => claimFileOwnership(activeFile.id)}
+                  className="px-2 py-0.5 rounded bg-[#6366F1] hover:bg-[#5558E6] text-[10px] font-medium text-white shrink-0 cursor-pointer"
+                >
+                  Claim Owner
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
             {onlinePeers.length > 0
               ? onlinePeers.map((peer) => {
-                  const viewing = files.find((f) => f.id === peer.activeFileId)?.name;
+                  const viewing = accessibleFiles.find(
+                    (f) => f.id === peer.activeFileId,
+                  )?.name;
+                  const isPeerOwner =
+                    activeFile && activeFile.ownerId === peer.userId;
+                  const isRemoved = Boolean(
+                    activeFile?.removedUserIds?.includes(peer.userId),
+                  );
+                  const canRemove =
+                    Boolean(activeFile) &&
+                    isActiveFileOwner &&
+                    peer.userId !== localUser.userId &&
+                    !isRemoved;
+
                   return (
                     <div
                       key={peer.clientId}
@@ -275,17 +338,47 @@ export function FileExplorer() {
                             {peer.name}
                           </div>
                           <div className="text-[11px] font-mono text-[#7D8590] truncate">
-                            {viewing
-                              ? `Editing ${viewing}${
-                                  peer.lineNumber ? ` · Ln ${peer.lineNumber}, Col ${peer.column ?? 1}` : ''
-                                }`
-                              : 'Idle in workspace'}
+                            {isRemoved
+                              ? 'Removed from this file'
+                              : viewing
+                                ? `Editing ${viewing}${
+                                    peer.lineNumber
+                                      ? ` · Ln ${peer.lineNumber}, Col ${peer.column ?? 1}`
+                                      : ''
+                                  }`
+                                : 'Idle in workspace'}
                           </div>
                         </div>
                       </div>
-                      <span className="px-1.5 py-0.5 rounded bg-[#1F242D] text-[10px] capitalize text-[#C9D1D9]">
-                        {peer.role}
-                      </span>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] ${
+                            isPeerOwner
+                              ? 'bg-[#6366F1]/20 text-[#A5B4FC]'
+                              : 'bg-[#1F242D] text-[#C9D1D9]'
+                          }`}
+                        >
+                          {activeFile
+                            ? isPeerOwner
+                              ? 'Owner'
+                              : 'Member'
+                            : peer.role}
+                        </span>
+
+                        {canRemove && activeFile && (
+                          <button
+                            type="button"
+                            title={`Remove ${peer.name} from ${activeFile.name}`}
+                            onClick={() =>
+                              removeMemberFromFile(activeFile.id, peer.userId)
+                            }
+                            className="p-1 rounded text-[#8B949E] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          >
+                            <UserMinus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })
@@ -305,6 +398,38 @@ export function FileExplorer() {
                     </span>
                   </div>
                 ))}
+
+            {activeFile &&
+              isActiveFileOwner &&
+              (activeFile.removedUserIds?.length ?? 0) > 0 && (
+                <div className="pt-2 border-t border-[#1F242D]/60 space-y-1.5">
+                  <div className="text-[10px] font-semibold tracking-wider text-[#7D8590] px-1">
+                    REMOVED FROM {activeFile.name.toUpperCase()}
+                  </div>
+                  {activeFile.removedUserIds!.map((removedId) => {
+                    const matched = onlinePeers.find((p) => p.userId === removedId);
+                    const label = matched?.name || removedId;
+                    return (
+                      <div
+                        key={removedId}
+                        className="px-2 py-1.5 rounded bg-[#0D0F12] border border-[#1F242D] flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-[#8B949E] truncate">{label}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            restoreMemberToFile(activeFile.id, removedId)
+                          }
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#161920] border border-[#1F242D] text-[10px] text-[#C9D1D9] hover:text-white cursor-pointer"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                          Restore
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
           </div>
         </div>
       )}

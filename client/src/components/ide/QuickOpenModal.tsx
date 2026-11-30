@@ -7,6 +7,7 @@ export function QuickOpenModal() {
   const quickOpenVisible = useWorkspaceStore((s) => s.quickOpenVisible);
   const setQuickOpenVisible = useWorkspaceStore((s) => s.setQuickOpenVisible);
   const files = useWorkspaceStore((s) => s.files);
+  const localUser = useWorkspaceStore((s) => s.localUser);
   const openFile = useWorkspaceStore((s) => s.openFile);
   const [query, setQuery] = useState('');
 
@@ -26,7 +27,9 @@ export function QuickOpenModal() {
   if (!quickOpenVisible) return null;
 
   const candidates = files
-    .filter((f) => f.type === 'file')
+    .filter(
+      (f) => f.type === 'file' && !f.removedUserIds?.includes(localUser.userId),
+    )
     .map((f) => ({ file: f, path: getFilePath(f.id, files) }))
     .filter((item) => item.path.toLowerCase().includes(query.toLowerCase()));
 
