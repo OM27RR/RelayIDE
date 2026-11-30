@@ -13,10 +13,30 @@ import {
   INITIAL_FILES,
   INITIAL_PROJECT,
 } from '@/data/mockWorkspace';
+import type { CollabConnectionStatus } from '@/collab/yjsClient';
+import {
+  getInitialLocalUser,
+  saveLocalUser,
+  type LocalCollabUser,
+} from '@/utils/collabIdentity';
 import { getFilePath, getLanguageMeta } from '@/utils/languageMeta';
 
 export type ActivityTab = 'explorer' | 'search' | 'collaborators' | 'ai';
 export type BottomTab = 'output' | 'terminal' | 'history';
+
+export interface OnlinePeer {
+  clientId: number;
+  userId: string;
+  name: string;
+  color: string;
+  role: CollaboratorRole;
+  activeFileId: string | null;
+}
+
+interface WorkspaceYjsBridge {
+  upsertFile: (node: FileNode) => void;
+  deleteFiles: (ids: string[]) => void;
+}
 
 interface CursorPosition {
   lineNumber: number;
@@ -26,8 +46,11 @@ interface CursorPosition {
 interface WorkspaceState {
   projectId: string;
   projectName: string;
+  localUser: LocalCollabUser;
   role: CollaboratorRole;
   collaborators: ProjectCollaborator[];
+  onlinePeers: OnlinePeer[];
+  collabStatus: CollabConnectionStatus;
   files: FileNode[];
   fileContents: Record<string, string>;
   expandedFolderIds: string[];
@@ -46,7 +69,13 @@ interface WorkspaceState {
   isRunning: boolean;
   shareModalOpen: boolean;
   quickOpenVisible: boolean;
+  yjsBridge: WorkspaceYjsBridge | null;
 
+  setLocalUser: (patch: Partial<LocalCollabUser>) => void;
+  setCollabStatus: (status: CollabConnectionStatus) => void;
+  setOnlinePeers: (peers: OnlinePeer[]) => void;
+  setYjsBridge: (bridge: WorkspaceYjsBridge | null) => void;
+  setFilesFromYjs: (files: FileNode[]) => void;
   setRole: (role: CollaboratorRole) => void;
   setActivityTab: (tab: ActivityTab) => void;
   toggleSidebar: () => void;
@@ -86,8 +115,11 @@ function collectDescendantIds(rootId: string, files: FileNode[]): Set<string> {
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   projectId: INITIAL_PROJECT.id,
   projectName: INITIAL_PROJECT.name,
+  localUser: getInitialLocalUser(),
   role: 'owner',
   collaborators: INITIAL_COLLABORATORS,
+  onlinePeers: [],
+  collabStatus: 'connecting',
   files: INITIAL_FILES,
   fileContents: INITIAL_FILE_CONTENTS,
   expandedFolderIds: [],
@@ -106,6 +138,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   isRunning: false,
   shareModalOpen: false,
   quickOpenVisible: false,
+  yjsBridge: null,
+
+  setLocalUser: (patch) => {
+    const nextUser: LocalCollabUser = { ...get().localUser, ...patch };
+    saveLocalUser(nextUser);
+    set({ localUser: nextUser });
+  },
+
+  setCollabStatus: (collabStatus) => set({ collabStatus }),
+
+  setOnlinePeers: (onlinePeers) => set({ onlinePeers }),
+
+  setYjsBridge: (yjsBridge) => set({ yjsBridge }),
+
+  setFilesFromYjs: (nextFiles) =>
+    set((state) => {
+      const validIds = new Set(nextFiles.map((f) => f.id));
+      const nextTabs = state.openTabIds.filter((id) => validIds.has(id));
+      const nextActive =
+        state.activeFileId && validIds.has(state.activeFileId)
+          ? state.activeFileId
+          : nextTabs[0] ?? null;
+      return {
+        files: nextFiles,
+        openTabIds: nextTabs,
+        activeFileId: nextActive,
+      };
+    }),
 
   setRole: (role) => set({ role }),
 
@@ -166,7 +226,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   createNode: (rawName, type, parentId) => {
     const name = rawName.trim();
     if (!name || get().role === 'viewer') return;
-    const id = `${type}-${Date.now()}`;
+    const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
     const meta = type === 'file' ? getLanguageMeta(name) : null;
     const newNode: FileNode = {
@@ -178,8 +238,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       updatedAt: now,
     };
 
+    get().yjsBridge?.upsertFile(newNode);
+
     set((state) => ({
-      files: [...state.files, newNode],
+      files: state.files.some((f) => f.id === id) ? state.files : [...state.files, newNode],
       fileContents:
         type === 'file' ? { ...state.fileContents, [id]: '' } : state.fileContents,
       expandedFolderIds:
@@ -193,8 +255,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   deleteNode: (nodeId) => {
     if (get().role === 'viewer') return;
+    const removed = collectDescendantIds(nodeId, get().files);
+    get().yjsBridge?.deleteFiles(Array.from(removed));
+
     set((state) => {
-      const removed = collectDescendantIds(nodeId, state.files);
       const nextTabs = state.openTabIds.filter((id) => !removed.has(id));
       const nextContents = { ...state.fileContents };
       removed.forEach((id) => delete nextContents[id]);
@@ -228,7 +292,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ activeExecutionId, bottomTab: 'output', bottomCollapsed: false }),
 
   runActiveFile: (stdin = '') => {
-    const { activeFileId, files, fileContents, projectId, role } = get();
+    const { activeFileId, files, fileContents, projectId, role, localUser } = get();
     if (!activeFileId || role === 'viewer') return;
     const file = files.find((f) => f.id === activeFileId);
     if (!file) return;
@@ -244,12 +308,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const record: ExecutionRecord = {
         id: `exec-${Date.now()}`,
         projectId,
-        userId: 'user-om',
-        userName: 'Om',
+        userId: localUser.userId,
+        userName: localUser.name,
         language: meta.supportedLanguage,
         command: filePath,
         stdout: [
-          `Running ${filePath} via ${meta.runtimeLabel} (mock Stage 1 runner)...`,
+          `Running ${filePath} via ${meta.runtimeLabel} (Stage 1 local runner)...`,
           `Loaded ${lineCount} lines${stdin ? ` with stdin (${stdin.length} chars)` : ''}.`,
           `Process exited with code 0.`,
         ].join('\n'),

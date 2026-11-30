@@ -1,3 +1,4 @@
+import { useWorkspaceSync } from '@/collab/useWorkspaceSync';
 import { TopBar } from '@/components/ide/TopBar';
 import { ActivityRail } from '@/components/ide/ActivityRail';
 import { FileExplorer } from '@/components/ide/FileExplorer';
@@ -9,6 +10,8 @@ import { ShareModal } from '@/components/ide/ShareModal';
 import { QuickOpenModal } from '@/components/ide/QuickOpenModal';
 
 export function WorkspacePage() {
+  useWorkspaceSync();
+
   return (
     <div className="h-screen w-screen overflow-hidden bg-[#0D0F12] text-[#E6EDF3] flex flex-col">
       <TopBar />

@@ -100,6 +100,7 @@ export function FileExplorer() {
   const activityTab = useWorkspaceStore((s) => s.activityTab);
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen);
   const files = useWorkspaceStore((s) => s.files);
+  const onlinePeers = useWorkspaceStore((s) => s.onlinePeers);
   const collaborators = useWorkspaceStore((s) => s.collaborators);
   const role = useWorkspaceStore((s) => s.role);
   const createNode = useWorkspaceStore((s) => s.createNode);
@@ -252,26 +253,54 @@ export function FileExplorer() {
         <div className="flex flex-col h-full">
           <div className="h-9 px-3 flex items-center border-b border-[#1F242D]/60">
             <span className="text-[11px] font-semibold tracking-wider text-[#7D8590]">
-              COLLABORATORS ({collaborators.length})
+              ACTIVE NOW ({onlinePeers.length || collaborators.length})
             </span>
           </div>
           <div className="p-2 space-y-1.5">
-            {collaborators.map((c) => (
-              <div
-                key={c.userId}
-                className="p-2 rounded-md bg-[#14171E] border border-[#1F242D] flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-[#E6EDF3] truncate">
-                    {c.name}
+            {onlinePeers.length > 0
+              ? onlinePeers.map((peer) => {
+                  const viewing = files.find((f) => f.id === peer.activeFileId)?.name;
+                  return (
+                    <div
+                      key={peer.clientId}
+                      className="p-2 rounded-md bg-[#14171E] border border-[#1F242D] flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          style={{ backgroundColor: peer.color }}
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-[#E6EDF3] truncate">
+                            {peer.name}
+                          </div>
+                          <div className="text-[11px] font-mono text-[#7D8590] truncate">
+                            {viewing ? `Editing ${viewing}` : 'Idle in workspace'}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-1.5 py-0.5 rounded bg-[#1F242D] text-[10px] capitalize text-[#C9D1D9]">
+                        {peer.role}
+                      </span>
+                    </div>
+                  );
+                })
+              : collaborators.map((c) => (
+                  <div
+                    key={c.userId}
+                    className="p-2 rounded-md bg-[#14171E] border border-[#1F242D] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-[#E6EDF3] truncate">
+                        {c.name}
+                      </div>
+                      <div className="text-[11px] text-[#7D8590] truncate">{c.email}</div>
+                    </div>
+                    <span className="px-1.5 py-0.5 rounded bg-[#1F242D] text-[10px] capitalize text-[#C9D1D9]">
+                      {c.role}
+                    </span>
                   </div>
-                  <div className="text-[11px] text-[#7D8590] truncate">{c.email}</div>
-                </div>
-                <span className="px-1.5 py-0.5 rounded bg-[#1F242D] text-[10px] capitalize text-[#C9D1D9]">
-                  {c.role}
-                </span>
-              </div>
-            ))}
+                ))}
           </div>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { Check, Radio } from 'lucide-react';
+import { Check, Radio, Wifi, WifiOff } from 'lucide-react';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getLanguageMeta } from '@/utils/languageMeta';
 
@@ -9,6 +9,7 @@ export function EditorSubBar() {
   const liveCursorsEnabled = useWorkspaceStore((s) => s.liveCursorsEnabled);
   const toggleLiveCursors = useWorkspaceStore((s) => s.toggleLiveCursors);
   const saveStatus = useWorkspaceStore((s) => s.saveStatus);
+  const collabStatus = useWorkspaceStore((s) => s.collabStatus);
   const role = useWorkspaceStore((s) => s.role);
 
   const activeFile = files.find((f) => f.id === activeFileId);
@@ -34,6 +35,29 @@ export function EditorSubBar() {
       </div>
 
       <div className="flex items-center gap-3">
+        <span
+          className={`inline-flex items-center gap-1 ${
+            collabStatus === 'connected'
+              ? 'text-emerald-400'
+              : collabStatus === 'connecting'
+                ? 'text-amber-400'
+                : 'text-rose-400'
+          }`}
+        >
+          {collabStatus === 'disconnected' ? (
+            <WifiOff className="w-3 h-3" />
+          ) : (
+            <Wifi className="w-3 h-3" />
+          )}
+          <span>
+            {collabStatus === 'connected'
+              ? 'Yjs Live'
+              : collabStatus === 'connecting'
+                ? 'Connecting...'
+                : 'Offline'}
+          </span>
+        </span>
+
         <button
           type="button"
           onClick={toggleLiveCursors}

@@ -1,21 +1,32 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
+import * as Y from 'yjs';
+import { WebsocketProvider } from 'y-websocket';
+import { MonacoBinding } from 'y-monaco';
+import {
+  clearRemoteCursorStyles,
+  getYjsWsUrl,
+  syncRemoteCursorStyles,
+} from '@/collab/yjsClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getLanguageMeta } from '@/utils/languageMeta';
 
 export function CodeEditor() {
+  const projectId = useWorkspaceStore((s) => s.projectId);
   const files = useWorkspaceStore((s) => s.files);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
-  const fileContents = useWorkspaceStore((s) => s.fileContents);
   const role = useWorkspaceStore((s) => s.role);
+  const localUser = useWorkspaceStore((s) => s.localUser);
   const liveCursorsEnabled = useWorkspaceStore((s) => s.liveCursorsEnabled);
   const updateFileContent = useWorkspaceStore((s) => s.updateFileContent);
   const setCursorPosition = useWorkspaceStore((s) => s.setCursorPosition);
+  const setCollabStatus = useWorkspaceStore((s) => s.setCollabStatus);
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
-  const decorationsRef = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
+  const providerRef = useRef<WebsocketProvider | null>(null);
+  const [editorReady, setEditorReady] = useState(false);
 
   const activeFile = files.find((f) => f.id === activeFileId) ?? null;
 
@@ -49,34 +60,95 @@ export function CodeEditor() {
         column: e.position.column,
       });
     });
+
+    setEditorReady(true);
   };
 
-  // Preview remote cursor badges on solver.py until Yjs WebSocket awareness (Step 3) replaces this.
   useEffect(() => {
+    if (!editorReady || !activeFile) return;
     const editor = editorRef.current;
     const monaco = monacoRef.current;
     if (!editor || !monaco) return;
 
-    decorationsRef.current?.clear();
-    if (!liveCursorsEnabled || activeFile?.name !== 'solver.py') return;
+    const meta = getLanguageMeta(activeFile.name);
+    const modelUri = monaco.Uri.parse(`inmemory://devsync/${activeFile.id}`);
+    const existingModel = monaco.editor.getModel(modelUri);
+    if (existingModel) existingModel.dispose();
 
-    decorationsRef.current = editor.createDecorationsCollection([
-      {
-        range: new monaco.Range(5, 16, 5, 17),
-        options: {
-          className: 'remote-cursor-aarav',
-          afterContentClassName: 'remote-cursor-label-aarav',
-        },
-      },
-      {
-        range: new monaco.Range(9, 15, 9, 16),
-        options: {
-          className: 'remote-cursor-maya',
-          afterContentClassName: 'remote-cursor-label-maya',
-        },
-      },
-    ]);
-  }, [activeFile?.name, liveCursorsEnabled]);
+    const model = monaco.editor.createModel('', meta.monacoLanguage, modelUri);
+    editor.setModel(model);
+
+    const ydoc = new Y.Doc();
+    const ytext = ydoc.getText('monaco');
+    const provider = new WebsocketProvider(
+      getYjsWsUrl(),
+      `file:${projectId}:${activeFile.id}`,
+      ydoc,
+    );
+    providerRef.current = provider;
+
+    setCollabStatus('connecting');
+
+    const userState = useWorkspaceStore.getState().localUser;
+    provider.awareness.setLocalStateField('user', {
+      name: userState.name,
+      color: userState.color,
+    });
+
+    const onStatus = ({ status }: { status: 'connected' | 'disconnected' | 'connecting' }) => {
+      setCollabStatus(status);
+    };
+    const onAwarenessChange = () => {
+      syncRemoteCursorStyles(provider.awareness, ydoc.clientID);
+    };
+    const onTextChange = () => {
+      updateFileContent(activeFile.id, ytext.toString());
+    };
+
+    provider.on('status', onStatus);
+    provider.awareness.on('change', onAwarenessChange);
+    ytext.observe(onTextChange);
+
+    const binding = new MonacoBinding(
+      ytext,
+      model,
+      new Set([editor]),
+      provider.awareness,
+    );
+
+    return () => {
+      ytext.unobserve(onTextChange);
+      provider.awareness.off('change', onAwarenessChange);
+      provider.off('status', onStatus);
+      binding.destroy();
+      provider.destroy();
+      ydoc.destroy();
+      providerRef.current = null;
+      clearRemoteCursorStyles();
+      if (editor.getModel() === model) {
+        editor.setModel(null);
+      }
+      model.dispose();
+    };
+  }, [activeFile?.id, editorReady, projectId, setCollabStatus, updateFileContent]);
+
+  useEffect(() => {
+    const provider = providerRef.current;
+    if (!provider) return;
+    provider.awareness.setLocalStateField('user', {
+      name: localUser.name,
+      color: localUser.color,
+    });
+  }, [localUser.name, localUser.color]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    const model = editor?.getModel();
+    if (!monaco || !model || !activeFile) return;
+    const meta = getLanguageMeta(activeFile.name);
+    monaco.editor.setModelLanguage(model, meta.monacoLanguage);
+  }, [activeFile?.name]);
 
   if (!activeFile) {
     return (
@@ -89,18 +161,15 @@ export function CodeEditor() {
     );
   }
 
-  const meta = getLanguageMeta(activeFile.name);
-  const value = fileContents[activeFile.id] ?? '';
-
   return (
-    <div className="flex-1 min-h-0 bg-[#0D0F12]">
+    <div
+      className={`flex-1 min-h-0 bg-[#0D0F12] ${
+        liveCursorsEnabled ? '' : 'hide-remote-cursors'
+      }`}
+    >
       <Editor
-        path={activeFile.id}
-        language={meta.monacoLanguage}
-        value={value}
         theme="devsync-dark"
         onMount={handleMount}
-        onChange={(nextValue) => updateFileContent(activeFile.id, nextValue ?? '')}
         options={{
           readOnly: role === 'viewer',
           fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
@@ -109,7 +178,7 @@ export function CodeEditor() {
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
           automaticLayout: true,
-          padding: { top: 12 },
+          padding: { top: 20 },
           smoothScrolling: true,
           renderLineHighlight: 'line',
           tabSize: 4,
