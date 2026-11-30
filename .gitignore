@@ -33,3 +33,4 @@ Thumbs.db
 tmp/
 server/.workspaces/
 .vercel/
+.vercel

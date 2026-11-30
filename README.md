@@ -39,3 +39,10 @@ A browser-based collaborative development environment supporting multi-file edit
    ```bash
    npm run dev
    ```
+
+## Live Deployment & Collaboration (Render + Vercel + UptimeRobot)
+
+- **Frontend (Vercel):** `https://innodevproject.vercel.app` (configured via `vercel.json`, with `VITE_WS_URL` and `VITE_API_URL`)
+- **Backend (Render):** `https://innodev-project.onrender.com` (configured via `render.yaml`, serving Fastify REST API + Yjs `/ws/*` WebSocket upgrades on a single `PORT`)
+- **Keep-Alive (UptimeRobot):** Ping `https://innodev-project.onrender.com/api/health` every 5 minutes to prevent Render free-tier cold starts.
+- **Collaborating Across Devices:** Share `https://innodevproject.vercel.app/?user=<YourName>` (or click your avatar in the top bar) so each teammate gets a distinct live cursor and color.
