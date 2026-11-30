@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: devsync-backend
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm --workspace=@devsync/server run build
+    startCommand: npm --workspace=@devsync/server run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: CLIENT_ORIGIN
+        sync: false

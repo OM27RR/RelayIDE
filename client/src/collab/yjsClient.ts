@@ -4,8 +4,12 @@ export type CollabConnectionStatus = 'connected' | 'connecting' | 'disconnected'
 
 const CURSOR_STYLE_ELEMENT_ID = 'devsync-yjs-remote-cursors';
 
-/** Build the WebSocket endpoint URL routed through Vite's /ws proxy. */
+/** Build the Yjs WebSocket URL from VITE_WS_URL in production or Vite's /ws proxy locally. */
 export function getYjsWsUrl(): string {
+  const configured = import.meta.env.VITE_WS_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, '');
+  }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/ws`;
 }

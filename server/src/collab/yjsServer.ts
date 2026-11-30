@@ -1,4 +1,4 @@
-import http from 'node:http';
+import type http from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync';
@@ -123,14 +123,21 @@ function extractRoomName(rawUrl: string | undefined): string {
   return decodeURIComponent(stripped || 'default-room');
 }
 
-/** Start the standalone Yjs WebSocket collaboration server. */
-export function startYjsServer(port: number): http.Server {
-  const server = http.createServer((_req, res) => {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok', rooms: docs.size }));
-  });
+/** Attach Yjs WebSocket upgrade handling to an existing HTTP server on /ws/*. */
+export function attachYjsServer(httpServer: http.Server): WebSocketServer {
+  const wss = new WebSocketServer({ noServer: true });
 
-  const wss = new WebSocketServer({ server });
+  httpServer.on('upgrade', (req, socket, head) => {
+    const urlPath = (req.url || '').split('?')[0];
+    if (!urlPath.startsWith('/ws')) {
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (conn) => {
+      wss.emit('connection', conn, req);
+    });
+  });
 
   wss.on('connection', (conn, req) => {
     conn.binaryType = 'arraybuffer';
@@ -175,7 +182,6 @@ export function startYjsServer(port: number): http.Server {
       clearInterval(pingTimer);
     });
 
-    // Send initial Sync Step 1 and existing awareness states (cursors / active users)
     const syncEncoder = encoding.createEncoder();
     encoding.writeVarUint(syncEncoder, MESSAGE_SYNC);
     syncProtocol.writeSyncStep1(syncEncoder, doc);
@@ -196,9 +202,5 @@ export function startYjsServer(port: number): http.Server {
     }
   });
 
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`[yjs] WebSocket collaboration server listening on port ${port}`);
-  });
-
-  return server;
+  return wss;
 }
