@@ -100,7 +100,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   sidebarOpen: true,
   bottomTab: 'output',
   bottomHeight: 220,
-  bottomCollapsed: false,
+  bottomCollapsed: true,
   executions: INITIAL_EXECUTIONS,
   activeExecutionId: null,
   isRunning: false,
@@ -244,8 +244,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const record: ExecutionRecord = {
         id: `exec-${Date.now()}`,
         projectId,
-        userId: 'user-du',
-        userName: 'Dev User',
+        userId: 'user-om',
+        userName: 'Om',
         language: meta.supportedLanguage,
         command: filePath,
         stdout: [

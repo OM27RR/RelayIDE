@@ -7,9 +7,9 @@ export const INITIAL_PROJECT = {
 
 export const INITIAL_COLLABORATORS: ProjectCollaborator[] = [
   {
-    userId: 'user-du',
-    name: 'Dev User',
-    email: 'dev@devsync.io',
+    userId: 'user-om',
+    name: 'Om',
+    email: 'om@devsync.io',
     avatarColor: '#6366F1',
     role: 'owner',
   },
