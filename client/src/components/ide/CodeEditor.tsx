@@ -3,8 +3,8 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
-import { MonacoBinding } from 'y-monaco';
 import { attachRemoteCursors } from '@/collab/remoteCursors';
+import { bindYTextToMonaco } from '@/collab/yMonacoTextBinding';
 import { getYjsWsUrl } from '@/collab/yjsClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getLanguageMeta } from '@/utils/languageMeta';
@@ -105,8 +105,7 @@ export function CodeEditor() {
     provider.on('status', onStatus);
     ytext.observe(onTextChange);
 
-    // Pass null awareness so MonacoBinding handles CRDT text only without leaking cursor listeners.
-    const binding = new MonacoBinding(ytext, model, new Set([editor]), null);
+    const binding = bindYTextToMonaco(ytext, model, editor, monaco);
     const detachCursors = attachRemoteCursors(
       editor,
       monaco,
@@ -114,6 +113,7 @@ export function CodeEditor() {
       ytext,
       model,
       provider.awareness,
+      binding.isApplyingRemote,
     );
 
     return () => {

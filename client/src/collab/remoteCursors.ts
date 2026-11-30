@@ -97,12 +97,13 @@ export function attachRemoteCursors(
   ytext: Y.Text,
   model: Monaco.editor.ITextModel,
   awareness: Awareness,
+  isApplyingRemote: () => boolean,
 ): () => void {
   const widgets = new Map<number, RemoteWidgetEntry>();
   const decorations = editor.createDecorationsCollection([]);
 
   const publishSelection = () => {
-    if (editor.getModel() !== model) return;
+    if (isApplyingRemote() || editor.getModel() !== model) return;
     const sel = editor.getSelection();
     if (!sel) return;
 
@@ -110,8 +111,8 @@ export function attachRemoteCursors(
     const headOffset = model.getOffsetAt(sel.getPosition());
 
     awareness.setLocalStateField('selection', {
-      anchor: Y.createRelativePositionFromTypeIndex(ytext, anchorOffset),
-      head: Y.createRelativePositionFromTypeIndex(ytext, headOffset),
+      anchor: Y.createRelativePositionFromTypeIndex(ytext, anchorOffset, -1),
+      head: Y.createRelativePositionFromTypeIndex(ytext, headOffset, -1),
     });
   };
 
