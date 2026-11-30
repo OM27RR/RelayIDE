@@ -7,6 +7,8 @@ interface SavedSelection {
   direction: Monaco.SelectionDirection;
 }
 
+const MONACO_INPUT_ORIGIN = Symbol('monaco-input');
+
 /**
  * Bind a Y.Text CRDT to a Monaco ITextModel using left-associated (assoc = -1)
  * relative positions so remote edits never drag another user's cursor forward.
@@ -43,7 +45,11 @@ export function bindYTextToMonaco(
   };
 
   const ytextObserver = (event: Y.YTextEvent) => {
-    if (applyingLocal || event.transaction.local || model.isDisposed()) {
+    if (
+      applyingLocal ||
+      event.transaction.origin === MONACO_INPUT_ORIGIN ||
+      model.isDisposed()
+    ) {
       return;
     }
 
@@ -139,7 +145,7 @@ export function bindYTextToMonaco(
             ytext.insert(change.rangeOffset, change.text);
           }
         });
-      }, ytext);
+      }, MONACO_INPUT_ORIGIN);
     } finally {
       applyingLocal = false;
     }

@@ -190,8 +190,15 @@ export function FileExplorer() {
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') submitDraft();
-                  if (e.key === 'Escape') setCreatingType(null);
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    submitDraft();
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setCreatingType(null);
+                  }
                 }}
                 onBlur={submitDraft}
                 placeholder={creatingType === 'file' ? 'e.g. main.py' : 'folder name'}
@@ -334,8 +341,15 @@ export function FileExplorer() {
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                         />
                         <div className="min-w-0">
-                          <div className="text-xs font-medium text-[#E6EDF3] truncate">
-                            {peer.name}
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-medium text-[#E6EDF3] truncate">
+                              {peer.name}
+                            </span>
+                            {peer.typingStatus === 'typing' && (
+                              <span className="text-[10px] text-emerald-400 font-mono">
+                                typing...
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] font-mono text-[#7D8590] truncate">
                             {isRemoved

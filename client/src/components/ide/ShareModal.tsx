@@ -132,9 +132,20 @@ export function ShareModal() {
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                         />
                         <div className="min-w-0">
-                          <div className="text-[#E6EDF3] font-medium truncate">
-                            {peer.name}
-                            {peer.userId === localUser.userId ? ' (you)' : ''}
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[#E6EDF3] font-medium truncate">
+                              {peer.name}
+                              {peer.userId === localUser.userId ? ' (you)' : ''}
+                            </span>
+                            <span
+                              className={`text-[10px] font-mono ${
+                                peer.typingStatus === 'typing'
+                                  ? 'text-emerald-400'
+                                  : 'text-[#6E7681]'
+                              }`}
+                            >
+                              · {peer.typingStatus === 'typing' ? 'typing...' : 'idle'}
+                            </span>
                           </div>
                           <div className="text-[11px] font-mono text-[#7D8590] truncate">
                             {isRemoved

@@ -131,13 +131,15 @@ export function attachRemoteCursors(
 
       const typedState = state as {
         user?: { name?: unknown; color?: unknown };
+        status?: unknown;
         selection?: RelativeSelectionState;
       };
-      const name =
+      const rawName =
         typeof typedState.user?.name === 'string' && typedState.user.name.trim()
           ? typedState.user.name.trim()
           : null;
-      if (!name) return;
+      if (!rawName) return;
+      const name = typedState.status === 'typing' ? `${rawName} · typing` : rawName;
 
       const color =
         typeof typedState.user?.color === 'string' &&

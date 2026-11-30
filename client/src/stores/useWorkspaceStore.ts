@@ -5,6 +5,7 @@ import type {
   FileNode,
   FileNodeType,
   ProjectCollaborator,
+  SupportedLanguage,
 } from '@devsync/shared';
 import {
   INITIAL_COLLABORATORS,
@@ -20,10 +21,15 @@ import {
   saveLocalUser,
   type LocalCollabUser,
 } from '@/utils/collabIdentity';
-import { getFilePath, getLanguageMeta } from '@/utils/languageMeta';
+import {
+  getFilePath,
+  getLanguageMeta,
+  getLanguageMetaById,
+} from '@/utils/languageMeta';
 
 export type ActivityTab = 'explorer' | 'search' | 'collaborators' | 'ai';
 export type BottomTab = 'output' | 'terminal' | 'history';
+export type TypingStatus = 'idle' | 'typing';
 
 export interface OnlinePeer {
   clientId: number;
@@ -34,6 +40,7 @@ export interface OnlinePeer {
   activeFileId: string | null;
   lineNumber?: number;
   column?: number;
+  typingStatus?: TypingStatus;
 }
 
 interface WorkspaceYjsBridge {
@@ -61,6 +68,8 @@ interface WorkspaceState {
   expandedFolderIds: string[];
   openTabIds: string[];
   activeFileId: string | null;
+  activeFileLanguage: SupportedLanguage | null;
+  localTypingStatus: TypingStatus;
   cursorPosition: CursorPosition;
   liveCursorsEnabled: boolean;
   saveStatus: 'saved' | 'saving';
@@ -76,12 +85,17 @@ interface WorkspaceState {
   quickOpenVisible: boolean;
   removalNotice: string | null;
   yjsBridge: WorkspaceYjsBridge | null;
+  fileLanguageSetter: ((language: SupportedLanguage) => void) | null;
 
   setLocalUser: (patch: Partial<LocalCollabUser>) => void;
   joinWorkspace: (name: string, color?: string) => void;
   setIdentityPromptOpen: (open: boolean) => void;
   setCollabStatus: (status: CollabConnectionStatus) => void;
   setOnlinePeers: (peers: OnlinePeer[]) => void;
+  setLocalTypingStatus: (status: TypingStatus) => void;
+  setActiveFileLanguage: (language: SupportedLanguage | null) => void;
+  setFileLanguageSetter: (setter: ((language: SupportedLanguage) => void) | null) => void;
+  changeActiveFileLanguage: (language: SupportedLanguage) => void;
   setYjsBridge: (bridge: WorkspaceYjsBridge | null) => void;
   setFilesFromYjs: (files: FileNode[]) => void;
   removeMemberFromFile: (fileId: string, userId: string) => void;
@@ -145,6 +159,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   expandedFolderIds: [],
   openTabIds: [],
   activeFileId: null,
+  activeFileLanguage: null,
+  localTypingStatus: 'idle',
   cursorPosition: { lineNumber: 1, column: 1 },
   liveCursorsEnabled: true,
   saveStatus: 'saved',
@@ -160,6 +176,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   quickOpenVisible: false,
   removalNotice: null,
   yjsBridge: null,
+  fileLanguageSetter: null,
 
   setLocalUser: (patch) => {
     const nextUser: LocalCollabUser = { ...get().localUser, ...patch };
@@ -184,6 +201,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setCollabStatus: (collabStatus) => set({ collabStatus }),
 
   setOnlinePeers: (onlinePeers) => set({ onlinePeers }),
+
+  setLocalTypingStatus: (localTypingStatus) => set({ localTypingStatus }),
+
+  setActiveFileLanguage: (activeFileLanguage) => set({ activeFileLanguage }),
+
+  setFileLanguageSetter: (fileLanguageSetter) => set({ fileLanguageSetter }),
+
+  changeActiveFileLanguage: (language) => {
+    if (get().role === 'viewer') return;
+    get().fileLanguageSetter?.(language);
+  },
 
   setYjsBridge: (yjsBridge) => set({ yjsBridge }),
 
@@ -412,12 +440,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ activeExecutionId, bottomTab: 'output', bottomCollapsed: false }),
 
   runActiveFile: (stdin = '') => {
-    const { activeFileId, files, fileContents, projectId, role, localUser } = get();
+    const {
+      activeFileId,
+      activeFileLanguage,
+      files,
+      fileContents,
+      projectId,
+      role,
+      localUser,
+    } = get();
     if (!activeFileId || role === 'viewer') return;
     const file = files.find((f) => f.id === activeFileId);
     if (!file) return;
 
-    const meta = getLanguageMeta(file.name);
+    const meta = activeFileLanguage
+      ? getLanguageMetaById(activeFileLanguage)
+      : getLanguageMeta(file.name);
     const filePath = getFilePath(file.id, files);
     const source = fileContents[file.id] ?? '';
     const lineCount = source.split('\n').length;

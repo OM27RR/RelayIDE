@@ -2,8 +2,11 @@ export type SupportedLanguage =
   | 'javascript'
   | 'typescript'
   | 'python'
+  | 'c'
   | 'cpp'
-  | 'java';
+  | 'java'
+  | 'go'
+  | 'rust';
 
 export type CollaboratorRole = 'owner' | 'editor' | 'viewer';
 

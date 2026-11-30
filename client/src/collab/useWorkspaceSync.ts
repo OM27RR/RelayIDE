@@ -13,6 +13,7 @@ export function useWorkspaceSync(): void {
   const role = useWorkspaceStore((s) => s.role);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
   const cursorPosition = useWorkspaceStore((s) => s.cursorPosition);
+  const localTypingStatus = useWorkspaceStore((s) => s.localTypingStatus);
 
   const providerRef = useRef<WebsocketProvider | null>(null);
   const ydocRef = useRef<Y.Doc | null>(null);
@@ -47,6 +48,7 @@ export function useWorkspaceSync(): void {
           activeFileId: user.activeFileId ?? null,
           lineNumber: user.lineNumber,
           column: user.column,
+          typingStatus: user.typingStatus === 'typing' ? 'typing' : 'idle',
         });
       });
       useWorkspaceStore.getState().setOnlinePeers(peers);
@@ -93,6 +95,15 @@ export function useWorkspaceSync(): void {
       activeFileId,
       lineNumber: cursorPosition.lineNumber,
       column: cursorPosition.column,
+      typingStatus: localTypingStatus,
     });
-  }, [hasJoined, localUser, role, activeFileId, cursorPosition.lineNumber, cursorPosition.column]);
+  }, [
+    hasJoined,
+    localUser,
+    role,
+    activeFileId,
+    cursorPosition.lineNumber,
+    cursorPosition.column,
+    localTypingStatus,
+  ]);
 }

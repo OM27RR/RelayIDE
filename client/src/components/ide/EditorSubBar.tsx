@@ -1,10 +1,19 @@
 import { Check, Radio, Wifi, WifiOff } from 'lucide-react';
+import type { SupportedLanguage } from '@devsync/shared';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import { getLanguageMeta } from '@/utils/languageMeta';
+import {
+  SUPPORTED_LANGUAGES,
+  getLanguageMeta,
+  getLanguageMetaById,
+} from '@/utils/languageMeta';
 
 export function EditorSubBar() {
   const files = useWorkspaceStore((s) => s.files);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
+  const activeFileLanguage = useWorkspaceStore((s) => s.activeFileLanguage);
+  const changeActiveFileLanguage = useWorkspaceStore(
+    (s) => s.changeActiveFileLanguage,
+  );
   const cursorPosition = useWorkspaceStore((s) => s.cursorPosition);
   const liveCursorsEnabled = useWorkspaceStore((s) => s.liveCursorsEnabled);
   const toggleLiveCursors = useWorkspaceStore((s) => s.toggleLiveCursors);
@@ -15,12 +24,29 @@ export function EditorSubBar() {
   const activeFile = files.find((f) => f.id === activeFileId);
   if (!activeFile) return null;
 
-  const meta = getLanguageMeta(activeFile.name);
+  const meta = activeFileLanguage
+    ? getLanguageMetaById(activeFileLanguage)
+    : getLanguageMeta(activeFile.name);
 
   return (
     <div className="h-8 shrink-0 border-b border-[#1F242D]/70 bg-[#0D0F12] px-3 flex items-center justify-between text-[11px] text-[#7D8590] select-none">
       <div className="flex items-center gap-2 font-mono">
-        <span className="text-[#C9D1D9]">{meta.displayName}</span>
+        <select
+          aria-label="Select editor language"
+          disabled={role === 'viewer'}
+          value={meta.supportedLanguage}
+          onChange={(e) =>
+            changeActiveFileLanguage(e.target.value as SupportedLanguage)
+          }
+          className="bg-[#161920] border border-[#1F242D] hover:border-[#30363D] rounded px-1.5 py-0.5 text-[11px] text-[#E6EDF3] outline-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          {SUPPORTED_LANGUAGES.map((lang) => (
+            <option key={lang.supportedLanguage} value={lang.supportedLanguage}>
+              {lang.displayName}
+            </option>
+          ))}
+        </select>
+
         <span>·</span>
         <span>{meta.runtimeLabel}</span>
         <span>·</span>

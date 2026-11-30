@@ -3,11 +3,15 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
+import { IndexeddbPersistence } from 'y-indexeddb';
+import type { SupportedLanguage } from '@devsync/shared';
 import { attachRemoteCursors } from '@/collab/remoteCursors';
 import { bindYTextToMonaco } from '@/collab/yMonacoTextBinding';
 import { getYjsWsUrl } from '@/collab/yjsClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import { getLanguageMeta } from '@/utils/languageMeta';
+import { getLanguageMeta, getLanguageMetaById } from '@/utils/languageMeta';
+
+const TYPING_IDLE_MS = 1500;
 
 export function CodeEditor() {
   const projectId = useWorkspaceStore((s) => s.projectId);
@@ -20,6 +24,9 @@ export function CodeEditor() {
   const updateFileContent = useWorkspaceStore((s) => s.updateFileContent);
   const setCursorPosition = useWorkspaceStore((s) => s.setCursorPosition);
   const setCollabStatus = useWorkspaceStore((s) => s.setCollabStatus);
+  const setLocalTypingStatus = useWorkspaceStore((s) => s.setLocalTypingStatus);
+  const setActiveFileLanguage = useWorkspaceStore((s) => s.setActiveFileLanguage);
+  const setFileLanguageSetter = useWorkspaceStore((s) => s.setFileLanguageSetter);
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
@@ -80,32 +87,35 @@ export function CodeEditor() {
   };
 
   useEffect(() => {
-    if (!editorReady || !activeFile) return;
+    if (!editorReady || !activeFile) {
+      setActiveFileLanguage(null);
+      setFileLanguageSetter(null);
+      return;
+    }
     const editor = editorRef.current;
     const monaco = monacoRef.current;
     if (!editor || !monaco) return;
 
-    const meta = getLanguageMeta(activeFile.name);
+    const defaultMeta = getLanguageMeta(activeFile.name);
     const modelUri = monaco.Uri.parse(`inmemory://devsync/${activeFile.id}`);
     const existingModel = monaco.editor.getModel(modelUri);
     if (existingModel) existingModel.dispose();
 
-    const model = monaco.editor.createModel('', meta.monacoLanguage, modelUri);
+    const model = monaco.editor.createModel('', defaultMeta.monacoLanguage, modelUri);
     editor.setModel(model);
-    if (!useWorkspaceStore.getState().identityPromptOpen) {
-      editor.focus();
-    }
 
+    const room = `file:${projectId}:${activeFile.id}`;
     const ydoc = new Y.Doc();
+    const idbPersistence = new IndexeddbPersistence(`editor-${room}`, ydoc);
     const ytext = ydoc.getText('monaco');
-    const provider = new WebsocketProvider(
-      getYjsWsUrl(),
-      `file:${projectId}:${activeFile.id}`,
-      ydoc,
-    );
+    const ymeta = ydoc.getMap<SupportedLanguage>('meta');
+
+    const provider = new WebsocketProvider(getYjsWsUrl(), room, ydoc);
     providerRef.current = provider;
 
     setCollabStatus('connecting');
+    setLocalTypingStatus('idle');
+    provider.awareness.setLocalStateField('status', 'idle');
 
     const { localUser: userState, hasJoined: joined } = useWorkspaceStore.getState();
     if (joined) {
@@ -115,11 +125,44 @@ export function CodeEditor() {
       });
     }
 
+    const applySharedLanguage = () => {
+      const sharedLang = ymeta.get('language') ?? defaultMeta.supportedLanguage;
+      const meta = getLanguageMetaById(sharedLang);
+      if (!model.isDisposed()) {
+        monaco.editor.setModelLanguage(model, meta.monacoLanguage);
+      }
+      setActiveFileLanguage(meta.supportedLanguage);
+    };
+
+    ymeta.observe(applySharedLanguage);
+    applySharedLanguage();
+
+    setFileLanguageSetter((nextLanguage) => {
+      const nextMeta = getLanguageMetaById(nextLanguage);
+      ydoc.transact(() => {
+        ymeta.set('language', nextMeta.supportedLanguage);
+        if (ytext.toString().trim().length === 0) {
+          if (ytext.length > 0) ytext.delete(0, ytext.length);
+          ytext.insert(0, nextMeta.template);
+        }
+      }, 'template');
+    });
+
+    let idleTimer: number | undefined;
+
     const onStatus = ({ status }: { status: 'connected' | 'disconnected' | 'connecting' }) => {
       setCollabStatus(status);
     };
-    const onTextChange = () => {
+    const onTextChange = (_event: Y.YTextEvent, tr: Y.Transaction) => {
       updateFileContent(activeFile.id, ytext.toString());
+      if (!tr.local) return;
+      provider.awareness.setLocalStateField('status', 'typing');
+      setLocalTypingStatus('typing');
+      if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        provider.awareness.setLocalStateField('status', 'idle');
+        setLocalTypingStatus('idle');
+      }, TYPING_IDLE_MS);
     };
 
     provider.on('status', onStatus);
@@ -137,13 +180,18 @@ export function CodeEditor() {
     );
 
     return () => {
+      if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      setLocalTypingStatus('idle');
+      setFileLanguageSetter(null);
       detachCursors();
+      ymeta.unobserve(applySharedLanguage);
       ytext.unobserve(onTextChange);
       provider.off('status', onStatus);
       if (!model.isDisposed()) {
         binding.destroy();
       }
       provider.destroy();
+      void idbPersistence.destroy();
       ydoc.destroy();
       providerRef.current = null;
       if (editor.getModel() === model) {
@@ -153,7 +201,16 @@ export function CodeEditor() {
         model.dispose();
       }
     };
-  }, [activeFile?.id, editorReady, projectId, setCollabStatus, updateFileContent]);
+  }, [
+    activeFile?.id,
+    editorReady,
+    projectId,
+    setActiveFileLanguage,
+    setCollabStatus,
+    setFileLanguageSetter,
+    setLocalTypingStatus,
+    updateFileContent,
+  ]);
 
   useEffect(() => {
     const provider = providerRef.current;
@@ -169,8 +226,11 @@ export function CodeEditor() {
     const monaco = monacoRef.current;
     const model = editor?.getModel();
     if (!monaco || !model || !activeFile) return;
-    const meta = getLanguageMeta(activeFile.name);
-    monaco.editor.setModelLanguage(model, meta.monacoLanguage);
+    const sharedLang = useWorkspaceStore.getState().activeFileLanguage;
+    if (!sharedLang) {
+      const meta = getLanguageMeta(activeFile.name);
+      monaco.editor.setModelLanguage(model, meta.monacoLanguage);
+    }
   }, [activeFile?.name]);
 
   return (
