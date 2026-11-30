@@ -9,6 +9,8 @@ import {
 interface RelativeSelectionState {
   anchor: unknown;
   head: unknown;
+  headLine?: number;
+  headColumn?: number;
 }
 
 interface RemoteWidgetEntry {
@@ -17,6 +19,18 @@ interface RemoteWidgetEntry {
   caretEl: HTMLDivElement;
   labelEl: HTMLDivElement;
   position: Monaco.IPosition;
+  lastName: string;
+  lastColor: string;
+}
+
+function clampPositionToModel(
+  model: Monaco.editor.ITextModel,
+  lineNumber: number,
+  column: number,
+): Monaco.IPosition {
+  const safeLine = Math.max(1, Math.min(lineNumber, model.getLineCount()));
+  const safeCol = Math.max(1, Math.min(column, model.getLineMaxColumn(safeLine)));
+  return { lineNumber: safeLine, column: safeCol };
 }
 
 function buildCaretWidget(
@@ -79,6 +93,8 @@ function buildCaretWidget(
     domNode,
     caretEl,
     labelEl,
+    lastName: name,
+    lastColor: color,
     get position() {
       return currentPosition;
     },
@@ -91,6 +107,7 @@ function buildCaretWidget(
 /**
  * Bind local cursor/selection updates to Yjs awareness and render each remote
  * collaborator's caret, name pill, and line/selection highlight using Monaco widgets.
+ * Idle peers remain pinned at their exact line/column until they explicitly move or type.
  */
 export function attachRemoteCursors(
   editor: Monaco.editor.IStandaloneCodeEditor,
@@ -103,18 +120,22 @@ export function attachRemoteCursors(
 ): () => void {
   const widgets = new Map<number, RemoteWidgetEntry>();
   const decorations = editor.createDecorationsCollection([]);
+  let lastDecorationSignature = '';
 
   const publishSelection = () => {
     if (isApplyingRemote() || editor.getModel() !== model) return;
     const sel = editor.getSelection();
     if (!sel) return;
 
+    const headPos = sel.getPosition();
     const anchorOffset = model.getOffsetAt(sel.getSelectionStart());
-    const headOffset = model.getOffsetAt(sel.getPosition());
+    const headOffset = model.getOffsetAt(headPos);
 
     awareness.setLocalStateField('selection', {
       anchor: Y.createRelativePositionFromTypeIndex(ytext, anchorOffset, -1),
       head: Y.createRelativePositionFromTypeIndex(ytext, headOffset, -1),
+      headLine: headPos.lineNumber,
+      headColumn: headPos.column,
     });
   };
 
@@ -125,6 +146,7 @@ export function attachRemoteCursors(
 
     const activeIds = new Set<number>();
     const nextDecorations: Monaco.editor.IModelDeltaDecoration[] = [];
+    const decorationParts: string[] = [];
 
     awareness.getStates().forEach((state, clientId) => {
       if (clientId === ydoc.clientID) return;
@@ -139,7 +161,9 @@ export function attachRemoteCursors(
           ? typedState.user.name.trim()
           : null;
       if (!rawName) return;
-      const name = typedState.status === 'typing' ? `${rawName} · typing` : rawName;
+
+      const isTyping = typedState.status === 'typing';
+      const name = isTyping ? `${rawName} · typing` : rawName;
 
       const color =
         typeof typedState.user?.color === 'string' &&
@@ -147,37 +171,61 @@ export function attachRemoteCursors(
           ? typedState.user.color
           : '#818CF8';
 
-      const relAnchor = typedState.selection?.anchor;
-      const relHead = typedState.selection?.head;
-      if (!relAnchor || !relHead) return;
+      const selection = typedState.selection;
+      if (!selection?.anchor || !selection?.head) return;
 
-      const anchorAbs = Y.createAbsolutePositionFromRelativePosition(
-        relAnchor as Y.RelativePosition,
-        ydoc,
-      );
-      const headAbs = Y.createAbsolutePositionFromRelativePosition(
-        relHead as Y.RelativePosition,
-        ydoc,
-      );
+      let headPos: Monaco.IPosition | null = null;
+      let anchorPos: Monaco.IPosition | null = null;
+      let hasRangeSelection = false;
 
       if (
-        !anchorAbs ||
-        !headAbs ||
-        anchorAbs.type !== ytext ||
-        headAbs.type !== ytext
+        !isTyping &&
+        typeof selection.headLine === 'number' &&
+        typeof selection.headColumn === 'number'
       ) {
-        return;
+        // Keep idle peers pinned where they placed their cursor instead of shifting with others' edits.
+        headPos = clampPositionToModel(
+          model,
+          selection.headLine,
+          selection.headColumn,
+        );
+      } else {
+        const anchorAbs = Y.createAbsolutePositionFromRelativePosition(
+          selection.anchor as Y.RelativePosition,
+          ydoc,
+        );
+        const headAbs = Y.createAbsolutePositionFromRelativePosition(
+          selection.head as Y.RelativePosition,
+          ydoc,
+        );
+
+        if (
+          anchorAbs &&
+          headAbs &&
+          anchorAbs.type === ytext &&
+          headAbs.type === ytext
+        ) {
+          const maxLen = model.getValueLength();
+          const clampedAnchor = Math.max(0, Math.min(anchorAbs.index, maxLen));
+          const clampedHead = Math.max(0, Math.min(headAbs.index, maxLen));
+          anchorPos = model.getPositionAt(clampedAnchor);
+          headPos = model.getPositionAt(clampedHead);
+          hasRangeSelection = clampedAnchor !== clampedHead;
+        } else if (
+          typeof selection.headLine === 'number' &&
+          typeof selection.headColumn === 'number'
+        ) {
+          headPos = clampPositionToModel(
+            model,
+            selection.headLine,
+            selection.headColumn,
+          );
+        }
       }
 
-      const maxLen = model.getValueLength();
-      const clampedAnchor = Math.max(0, Math.min(anchorAbs.index, maxLen));
-      const clampedHead = Math.max(0, Math.min(headAbs.index, maxLen));
-
-      const anchorPos = model.getPositionAt(clampedAnchor);
-      const headPos = model.getPositionAt(clampedHead);
+      if (!headPos) return;
       activeIds.add(clientId);
 
-      // Highlight the remote collaborator's active line subtly.
       nextDecorations.push({
         range: new monaco.Range(headPos.lineNumber, 1, headPos.lineNumber, 1),
         options: {
@@ -185,11 +233,15 @@ export function attachRemoteCursors(
           className: `yRemoteLine yRemoteLine-${clientId}`,
         },
       });
+      decorationParts.push(`L:${clientId}:${headPos.lineNumber}`);
 
-      // Highlight selected text if anchor !== head.
-      if (clampedAnchor !== clampedHead) {
-        const startPos = clampedAnchor < clampedHead ? anchorPos : headPos;
-        const endPos = clampedAnchor < clampedHead ? headPos : anchorPos;
+      if (hasRangeSelection && anchorPos) {
+        const anchorBefore =
+          anchorPos.lineNumber < headPos.lineNumber ||
+          (anchorPos.lineNumber === headPos.lineNumber &&
+            anchorPos.column <= headPos.column);
+        const startPos = anchorBefore ? anchorPos : headPos;
+        const endPos = anchorBefore ? headPos : anchorPos;
         nextDecorations.push({
           range: new monaco.Range(
             startPos.lineNumber,
@@ -201,16 +253,32 @@ export function attachRemoteCursors(
             className: `yRemoteSelection yRemoteSelection-${clientId}`,
           },
         });
+        decorationParts.push(
+          `S:${clientId}:${startPos.lineNumber}:${startPos.column}:${endPos.lineNumber}:${endPos.column}`,
+        );
       }
 
       const existing = widgets.get(clientId);
       if (existing) {
-        existing.position = headPos;
-        existing.caretEl.style.backgroundColor = color;
-        existing.labelEl.textContent = name;
-        existing.labelEl.style.backgroundColor = color;
-        existing.labelEl.style.top = headPos.lineNumber === 1 ? '21px' : '-16px';
-        editor.layoutContentWidget(existing.widget);
+        const positionChanged =
+          existing.position.lineNumber !== headPos.lineNumber ||
+          existing.position.column !== headPos.column;
+
+        if (existing.lastColor !== color) {
+          existing.caretEl.style.backgroundColor = color;
+          existing.labelEl.style.backgroundColor = color;
+          existing.lastColor = color;
+        }
+        if (existing.lastName !== name) {
+          existing.labelEl.textContent = name;
+          existing.lastName = name;
+        }
+        if (positionChanged) {
+          existing.position = headPos;
+          existing.labelEl.style.top =
+            headPos.lineNumber === 1 ? '21px' : '-16px';
+          editor.layoutContentWidget(existing.widget);
+        }
       } else {
         const entry = buildCaretWidget(clientId, name, color, headPos);
         widgets.set(clientId, entry);
@@ -218,7 +286,6 @@ export function attachRemoteCursors(
       }
     });
 
-    // Remove widgets for disconnected peers or peers who cleared selection.
     widgets.forEach((entry, clientId) => {
       if (!activeIds.has(clientId)) {
         editor.removeContentWidget(entry.widget);
@@ -226,7 +293,21 @@ export function attachRemoteCursors(
       }
     });
 
-    decorations.set(nextDecorations);
+    const nextSignature = decorationParts.join('|');
+    if (nextSignature !== lastDecorationSignature) {
+      lastDecorationSignature = nextSignature;
+      decorations.set(nextDecorations);
+    }
+  };
+
+  const onCursorSelection = (e: Monaco.editor.ICursorSelectionChangedEvent) => {
+    if (
+      e.reason === monaco.editor.CursorChangeReason.RecoverFromMarkers ||
+      e.reason === monaco.editor.CursorChangeReason.ContentFlush
+    ) {
+      return;
+    }
+    publishSelection();
   };
 
   const onYTextChange = (event: Y.YTextEvent) => {
@@ -236,12 +317,11 @@ export function attachRemoteCursors(
     renderRemoteCursors();
   };
 
-  const cursorDisposable = editor.onDidChangeCursorSelection(publishSelection);
+  const cursorDisposable = editor.onDidChangeCursorSelection(onCursorSelection);
   awareness.on('change', renderRemoteCursors);
   ytext.observe(onYTextChange);
   ydoc.on('afterAllTransactions', renderRemoteCursors);
 
-  // Broadcast initial cursor position immediately on join/open.
   publishSelection();
   renderRemoteCursors();
 
