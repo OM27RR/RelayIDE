@@ -4,14 +4,16 @@ import type * as Monaco from 'monaco-editor';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import type { SupportedLanguage } from '@devsync/shared';
 import { attachRemoteCursors } from '@/collab/remoteCursors';
 import { bindYTextToMonaco } from '@/collab/yMonacoTextBinding';
 import { getYjsWsUrl } from '@/collab/yjsClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import { getLanguageMeta, getLanguageMetaById } from '@/utils/languageMeta';
+import { validateModelSyntax } from '@/utils/languageDiagnostics';
+import { getLanguageMeta } from '@/utils/languageMeta';
 
 const TYPING_IDLE_MS = 1500;
+const DIAGNOSTICS_DEBOUNCE_MS = 200;
+const DIAGNOSTICS_OWNER = 'devsync-lang';
 
 export function CodeEditor() {
   const projectId = useWorkspaceStore((s) => s.projectId);
@@ -25,8 +27,8 @@ export function CodeEditor() {
   const setCursorPosition = useWorkspaceStore((s) => s.setCursorPosition);
   const setCollabStatus = useWorkspaceStore((s) => s.setCollabStatus);
   const setLocalTypingStatus = useWorkspaceStore((s) => s.setLocalTypingStatus);
-  const setActiveFileLanguage = useWorkspaceStore((s) => s.setActiveFileLanguage);
-  const setFileLanguageSetter = useWorkspaceStore((s) => s.setFileLanguageSetter);
+  const setDiagnostics = useWorkspaceStore((s) => s.setDiagnostics);
+  const setJumpToLineHandler = useWorkspaceStore((s) => s.setJumpToLineHandler);
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
@@ -91,29 +93,36 @@ export function CodeEditor() {
 
   useEffect(() => {
     if (!editorReady || !activeFile) {
-      setActiveFileLanguage(null);
-      setFileLanguageSetter(null);
+      setDiagnostics(0, null);
+      setJumpToLineHandler(null);
       return;
     }
     const editor = editorRef.current;
     const monaco = monacoRef.current;
     if (!editor || !monaco) return;
 
-    const defaultMeta = getLanguageMeta(activeFile.name);
-    const modelUri = monaco.Uri.parse(`inmemory://devsync/${activeFile.id}`);
+    const meta = getLanguageMeta(activeFile.name);
+    // Include language extension in URI so TypeScript/JavaScript workers treat .ts/.js accurately.
+    const modelUri = monaco.Uri.parse(`inmemory://devsync/${activeFile.id}/${activeFile.name}`);
     const existingModel = monaco.editor.getModel(modelUri);
     if (existingModel) existingModel.dispose();
 
-    const model = monaco.editor.createModel('', defaultMeta.monacoLanguage, modelUri);
+    const model = monaco.editor.createModel('', meta.monacoLanguage, modelUri);
     // Force LF (\n) on all OSes so Windows CRLF (\r\n) never desyncs Yjs offsets from macOS/Linux.
     model.setEOL(monaco.editor.EndOfLineSequence.LF);
     editor.setModel(model);
+
+    setJumpToLineHandler((lineNumber: number) => {
+      editor.revealLineInCenter(lineNumber);
+      editor.setPosition({ lineNumber, column: 1 });
+      editor.focus();
+    });
 
     const room = `file:${projectId}:${activeFile.id}`;
     const ydoc = new Y.Doc();
     const idbPersistence = new IndexeddbPersistence(`editor-${room}`, ydoc);
     const ytext = ydoc.getText('monaco');
-    const ymeta = ydoc.getMap<SupportedLanguage>('meta');
+    const ymeta = ydoc.getMap<boolean>('meta');
 
     const provider = new WebsocketProvider(getYjsWsUrl(), room, ydoc);
     providerRef.current = provider;
@@ -130,37 +139,83 @@ export function CodeEditor() {
       });
     }
 
-    const applySharedLanguage = () => {
-      const sharedLang = ymeta.get('language') ?? defaultMeta.supportedLanguage;
-      const meta = getLanguageMetaById(sharedLang);
-      if (!model.isDisposed()) {
-        monaco.editor.setModelLanguage(model, meta.monacoLanguage);
-      }
-      setActiveFileLanguage(meta.supportedLanguage);
+    const syncErrorBadge = () => {
+      if (model.isDisposed()) return;
+      const allMarkers = monaco.editor
+        .getModelMarkers({ resource: model.uri })
+        .filter((m) => m.severity === monaco.MarkerSeverity.Error);
+      const firstLine =
+        allMarkers.length > 0
+          ? Math.min(...allMarkers.map((m) => m.startLineNumber))
+          : null;
+      setDiagnostics(allMarkers.length, firstLine);
     };
 
-    ymeta.observe(applySharedLanguage);
-    applySharedLanguage();
+    const runDiagnostics = () => {
+      if (model.isDisposed()) return;
+      const customMarkers = validateModelSyntax(model, meta.supportedLanguage, monaco);
+      monaco.editor.setModelMarkers(model, DIAGNOSTICS_OWNER, customMarkers);
+      syncErrorBadge();
+    };
 
-    setFileLanguageSetter((nextLanguage) => {
-      const nextMeta = getLanguageMetaById(nextLanguage);
-      ydoc.transact(() => {
-        ymeta.set('language', nextMeta.supportedLanguage);
-        if (ytext.toString().trim().length === 0) {
-          if (ytext.length > 0) ytext.delete(0, ytext.length);
-          ytext.insert(0, nextMeta.template);
-        }
-      }, 'template');
+    let diagTimer: number | undefined;
+    const scheduleDiagnostics = () => {
+      if (diagTimer !== undefined) window.clearTimeout(diagTimer);
+      diagTimer = window.setTimeout(runDiagnostics, DIAGNOSTICS_DEBOUNCE_MS);
+    };
+
+    const markerDisposable = monaco.editor.onDidChangeMarkers((uris) => {
+      if (uris.some((u) => u.toString() === model.uri.toString())) {
+        syncErrorBadge();
+      }
     });
 
+    const diagContentDisposable = model.onDidChangeContent(scheduleDiagnostics);
+
+    const trySeedBoilerplate = () => {
+      const currentUserId = useWorkspaceStore.getState().localUser.userId;
+      const isCreator = !activeFile.ownerId || activeFile.ownerId === currentUserId;
+      if (!isCreator) return;
+      if (ymeta.get('initialized') || ytext.length > 0) return;
+
+      ydoc.transact(() => {
+        if (!ymeta.get('initialized') && ytext.length === 0) {
+          ymeta.set('initialized', true);
+          ytext.insert(0, meta.template);
+        }
+      }, 'template');
+    };
+
     let idleTimer: number | undefined;
+    let offlineSeedTimer: number | undefined;
+    let wsSynced = false;
+
+    const onIdbSynced = () => {
+      if (wsSynced) return;
+      offlineSeedTimer = window.setTimeout(() => {
+        if (!wsSynced && !provider.wsconnected) {
+          trySeedBoilerplate();
+          runDiagnostics();
+        }
+      }, 1500);
+    };
+    idbPersistence.once('synced', onIdbSynced);
+
+    const onSync = (isSynced: boolean) => {
+      if (!isSynced) return;
+      wsSynced = true;
+      if (offlineSeedTimer !== undefined) window.clearTimeout(offlineSeedTimer);
+      trySeedBoilerplate();
+      runDiagnostics();
+    };
 
     const onStatus = ({ status }: { status: 'connected' | 'disconnected' | 'connecting' }) => {
       setCollabStatus(status);
     };
+
     const onTextChange = (_event: Y.YTextEvent, tr: Y.Transaction) => {
       updateFileContent(activeFile.id, ytext.toString());
-      if (!tr.local) return;
+      if (!tr.local || tr.origin === 'template') return;
       provider.awareness.setLocalStateField('status', 'typing');
       setLocalTypingStatus('typing');
       if (idleTimer !== undefined) window.clearTimeout(idleTimer);
@@ -170,6 +225,7 @@ export function CodeEditor() {
       }, TYPING_IDLE_MS);
     };
 
+    provider.on('sync', onSync);
     provider.on('status', onStatus);
     ytext.observe(onTextChange);
 
@@ -184,15 +240,23 @@ export function CodeEditor() {
       binding.isApplyingRemote,
     );
 
+    runDiagnostics();
+
     return () => {
       if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      if (offlineSeedTimer !== undefined) window.clearTimeout(offlineSeedTimer);
+      if (diagTimer !== undefined) window.clearTimeout(diagTimer);
       setLocalTypingStatus('idle');
-      setFileLanguageSetter(null);
+      setDiagnostics(0, null);
+      setJumpToLineHandler(null);
+      markerDisposable.dispose();
+      diagContentDisposable.dispose();
       detachCursors();
-      ymeta.unobserve(applySharedLanguage);
       ytext.unobserve(onTextChange);
+      provider.off('sync', onSync);
       provider.off('status', onStatus);
       if (!model.isDisposed()) {
+        monaco.editor.setModelMarkers(model, DIAGNOSTICS_OWNER, []);
         binding.destroy();
       }
       provider.destroy();
@@ -208,11 +272,13 @@ export function CodeEditor() {
     };
   }, [
     activeFile?.id,
+    activeFile?.name,
+    activeFile?.ownerId,
     editorReady,
     projectId,
-    setActiveFileLanguage,
     setCollabStatus,
-    setFileLanguageSetter,
+    setDiagnostics,
+    setJumpToLineHandler,
     setLocalTypingStatus,
     updateFileContent,
   ]);
@@ -225,18 +291,6 @@ export function CodeEditor() {
       color: localUser.color,
     });
   }, [hasJoined, localUser.name, localUser.color]);
-
-  useEffect(() => {
-    const editor = editorRef.current;
-    const monaco = monacoRef.current;
-    const model = editor?.getModel();
-    if (!monaco || !model || !activeFile) return;
-    const sharedLang = useWorkspaceStore.getState().activeFileLanguage;
-    if (!sharedLang) {
-      const meta = getLanguageMeta(activeFile.name);
-      monaco.editor.setModelLanguage(model, meta.monacoLanguage);
-    }
-  }, [activeFile?.name]);
 
   return (
     <div
