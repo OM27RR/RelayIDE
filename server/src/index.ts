@@ -44,6 +44,14 @@ await app.register(cookie);
 
 attachYjsServer(app.server);
 
+app.get('/', async (): Promise<HealthResponse> => {
+  return {
+    status: 'ok',
+    service: 'devsync-server',
+    timestamp: new Date().toISOString(),
+  };
+});
+
 app.get('/api/health', async (): Promise<HealthResponse> => {
   return {
     status: 'ok',
