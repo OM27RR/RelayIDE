@@ -13,3 +13,39 @@
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 }
+
+.remote-cursor-aarav {
+  border-left: 2px solid #818cf8;
+}
+
+.remote-cursor-label-aarav::after {
+  content: 'Aarav';
+  background-color: #6366f1;
+  color: #ffffff;
+  font-family: 'Inter', sans-serif;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 3px;
+  margin-left: 2px;
+  vertical-align: top;
+}
+
+.remote-cursor-maya {
+  border-left: 2px solid #10b981;
+}
+
+.remote-cursor-label-maya::after {
+  content: 'Maya';
+  background-color: #10b981;
+  color: #0d0f12;
+  font-family: 'Inter', sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 3px;
+  margin-left: 2px;
+  vertical-align: top;
+}
