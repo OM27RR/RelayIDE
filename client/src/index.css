@@ -1,10 +1,66 @@
 @import "tailwindcss";
 
+@theme {
+  --color-primary: #F1F3F4;
+  --color-on-primary: #202124;
+  --color-primary-container: #35363A;
+  --color-on-primary-container: #F1F3F4;
+  --color-secondary: #BDC1C6;
+  --color-on-secondary: #202124;
+  --color-secondary-container: #303134;
+  --color-on-secondary-container: #E8EAED;
+  --color-tertiary: #FFB59A;
+  --color-on-tertiary: #5A1B00;
+  --color-tertiary-container: #872D00;
+  --color-on-tertiary-container: #FFDBCE;
+  --color-success: #5BB974;
+  --color-on-success: #0D3818;
+  --color-success-container: #133D26;
+  --color-on-success-container: #A8DAB5;
+  --color-error: #F28B82;
+  --color-on-error: #601410;
+  --color-error-container: #5C1B18;
+  --color-on-error-container: #FAD2CF;
+  --color-background: #202124;
+  --color-on-background: #E8EAED;
+  --color-surface: #202124;
+  --color-surface-dim: #17181B;
+  --color-surface-bright: #35363A;
+  --color-surface-container-lowest: #28292C;
+  --color-surface-container-low: #242528;
+  --color-surface-container: #2D2E31;
+  --color-surface-container-high: #35363A;
+  --color-surface-container-highest: #3C4043;
+  --color-on-surface: #E8EAED;
+  --color-surface-variant: #3C4043;
+  --color-on-surface-variant: #BDC1C6;
+  --color-outline: #9AA0A6;
+  --color-outline-variant: #3C4043;
+  --color-inverse-surface: #E8EAED;
+  --color-inverse-on-surface: #202124;
+  --color-inverse-primary: #B45309;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 64px;
+  --spacing-page-margin: 32px;
+
+  --font-display: "Sora", sans-serif;
+  --font-headline: "Sora", sans-serif;
+  --font-title: "Sora", sans-serif;
+  --font-stitch-body: "Spline Sans", sans-serif;
+  --font-stitch-label: "Spline Sans", sans-serif;
+  --font-stitch-mono: "Sometype Mono", monospace;
+}
+
 @layer base {
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background-color: #0d0f12;
-    color: #e6edf3;
+    background-color: #202124;
+    color: #E8EAED;
   }
 
   code,
@@ -15,8 +71,50 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #272c36 #0d0f12;
+    scrollbar-color: #3C4043 #202124;
   }
+}
+
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+.devsync-bg-image {
+  background-color: #0b0c0e;
+  background-image:
+    linear-gradient(180deg, rgba(12, 13, 15, 0.84) 0%, rgba(10, 11, 13, 0.92) 100%),
+    url('https://lh3.googleusercontent.com/aida/ALJJyrBXg0dSY_aZ_VEt8PAJc1gy_MIIr_24tEIjrrJmvmaWyC3cJam85bxY6AHyQ739ARAPNVdbp7ko0vW6VYCTvny1BHVDUzs9WKRj8RFZ7AgXcSKvReqeTPyG52ObHTvwQc31-7HX9LkixTEiTI_Vbd4KPsT5R7acSKhU4lIaVDuaUw80DYZCGlYcnm4KoFCwzPaWGBwaKoBWJyb2nFzZn_ba10JHt-TtBoSgIoIVEFtBpnESDh_KrN2hBWLxWLF7vUuQd_0H');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.devsync-split-bg-image {
+  background-color: #101215;
+  background-image:
+    linear-gradient(180deg, rgba(16, 18, 21, 0.84) 0%, rgba(12, 13, 16, 0.92) 100%),
+    url('https://lh3.googleusercontent.com/aida/ALJJyrBXg0dSY_aZ_VEt8PAJc1gy_MIIr_24tEIjrrJmvmaWyC3cJam85bxY6AHyQ739ARAPNVdbp7ko0vW6VYCTvny1BHVDUzs9WKRj8RFZ7AgXcSKvReqeTPyG52ObHTvwQc31-7HX9LkixTEiTI_Vbd4KPsT5R7acSKhU4lIaVDuaUw80DYZCGlYcnm4KoFCwzPaWGBwaKoBWJyb2nFzZn_ba10JHt-TtBoSgIoIVEFtBpnESDh_KrN2hBWLxWLF7vUuQd_0H');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.devsync-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(232, 234, 237, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(232, 234, 237, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
 }
 
 .hide-remote-cursors .yRemoteSelection,

@@ -27,11 +27,11 @@ export function JoinWorkspaceModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-lg border border-[#1F242D] bg-[#111318] shadow-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#1F242D] flex items-center gap-2">
-          <Users className="w-4 h-4 text-[#818CF8]" />
-          <h2 className="text-sm font-medium text-[#E6EDF3]">
+    <div className="fixed inset-0 z-50 bg-[#17181B]/75 backdrop-blur-[2px] flex items-center justify-center p-4">
+      <div className="w-full max-w-sm rounded-lg border border-[#3C4043] bg-[#28292C] shadow-2xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#3C4043] flex items-center gap-2">
+          <Users className="w-4 h-4 text-[#F1F3F4]" />
+          <h2 className="text-sm font-medium text-[#E8EAED]">
             Join {projectName}
           </h2>
         </div>
@@ -40,7 +40,7 @@ export function JoinWorkspaceModal() {
           <div className="space-y-1.5">
             <label
               htmlFor="collab-name-input"
-              className="block text-xs text-[#8B949E]"
+              className="block text-xs text-[#BDC1C6]"
             >
               Enter your name so teammates see your live cursor
             </label>
@@ -52,12 +52,12 @@ export function JoinWorkspaceModal() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Om, Nishita, Swastik, Pragya"
-              className="w-full px-3 py-2 rounded-md bg-[#0D0F12] border border-[#1F242D] focus:border-[#6366F1] text-xs text-[#E6EDF3] outline-none"
+              className="w-full px-3 py-2 rounded-md bg-[#202124] border border-[#3C4043] focus:border-[#F1F3F4] text-xs text-[#E8EAED] placeholder:text-[#9AA0A6] outline-none"
             />
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs text-[#8B949E]">Cursor color</span>
+            <span className="text-xs text-[#BDC1C6]">Cursor color</span>
             <div className="flex items-center gap-2">
               {COLLAB_COLORS.map((color) => (
                 <button
@@ -67,7 +67,7 @@ export function JoinWorkspaceModal() {
                   style={{ backgroundColor: color }}
                   className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
                     effectiveColor === color
-                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[#111318] scale-110'
+                      ? 'ring-2 ring-[#F1F3F4] ring-offset-2 ring-offset-[#28292C] scale-110'
                       : 'opacity-80 hover:opacity-100'
                   }`}
                 />
@@ -80,7 +80,7 @@ export function JoinWorkspaceModal() {
               <button
                 type="button"
                 onClick={() => setIdentityPromptOpen(false)}
-                className="px-3 py-1.5 rounded-md border border-[#1F242D] bg-[#161920] text-xs text-[#C9D1D9] hover:text-white cursor-pointer"
+                className="px-3 py-1.5 rounded-md border border-[#3C4043] bg-[#242528] text-xs text-[#E8EAED] hover:bg-[#2D2E31] cursor-pointer"
               >
                 Cancel
               </button>
@@ -88,7 +88,7 @@ export function JoinWorkspaceModal() {
             <button
               type="submit"
               disabled={!name.trim()}
-              className="px-4 py-1.5 rounded-md bg-[#6366F1] hover:bg-[#5558E6] disabled:opacity-45 text-xs font-medium text-white cursor-pointer"
+              className="px-4 py-1.5 rounded-md bg-[#F1F3F4] hover:opacity-90 disabled:opacity-40 text-xs font-medium text-[#202124] cursor-pointer"
             >
               {hasJoined ? 'Update Name' : 'Join Workspace'}
             </button>

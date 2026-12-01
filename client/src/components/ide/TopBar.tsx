@@ -47,30 +47,30 @@ export function TopBar() {
         : [];
 
   return (
-    <header className="h-11 shrink-0 border-b border-[#1F242D] bg-[#111318] px-3 flex items-center justify-between gap-3 select-none">
+    <header className="h-11 shrink-0 border-b border-[#3C4043] bg-[#28292C] px-3 flex items-center justify-between gap-3 select-none">
       <div className="flex items-center gap-2.5 min-w-0 text-xs">
         <Link
           to="/dashboard"
-          className="inline-flex items-center gap-1.5 text-[#8B949E] hover:text-[#E6EDF3] transition-colors shrink-0"
+          className="inline-flex items-center gap-1.5 text-[#BDC1C6] hover:text-[#E8EAED] transition-colors shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Dashboard</span>
         </Link>
 
-        <span className="text-[#30363D]">/</span>
-        <span className="font-medium text-[#E6EDF3] truncate">{projectName}</span>
+        <span className="text-[#3C4043]">/</span>
+        <span className="font-medium text-[#E8EAED] truncate">{projectName}</span>
 
         {activePath && (
           <>
-            <span className="text-[#484F58]">/</span>
-            <span className="font-mono text-[#8B949E] truncate">{activePath}</span>
+            <span className="text-[#9AA0A6]">/</span>
+            <span className="font-mono text-[#BDC1C6] truncate">{activePath}</span>
           </>
         )}
       </div>
 
       <div className="flex items-center gap-2.5 shrink-0">
         <div
-          className="hidden sm:inline-flex items-center rounded-md bg-[#0D0F12] border border-[#1F242D] p-0.5 text-[11px]"
+          className="hidden sm:inline-flex items-center rounded-md bg-[#202124] border border-[#3C4043] p-0.5 text-[11px]"
           title="Preview workspace role permissions"
         >
           {ROLES.map((item) => {
@@ -82,8 +82,8 @@ export function TopBar() {
                 onClick={() => setRole(item)}
                 className={`px-2 py-0.5 rounded capitalize transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#1F242D] text-[#E6EDF3] font-medium'
-                    : 'text-[#7D8590] hover:text-[#E6EDF3]'
+                    ? 'bg-[#35363A] text-[#F1F3F4] font-medium'
+                    : 'text-[#9AA0A6] hover:text-[#E8EAED]'
                 }`}
               >
                 {item}
@@ -100,7 +100,7 @@ export function TopBar() {
               onClick={() => setIdentityPromptOpen(true)}
               title={`${peer.name} (${peer.role}) — click to change your name`}
               style={{ backgroundColor: peer.color }}
-              className="w-6 h-6 rounded-full border border-[#111318] flex items-center justify-center text-[10px] font-semibold text-white cursor-pointer hover:ring-2 hover:ring-[#E6EDF3]/40 transition-shadow"
+              className="w-6 h-6 rounded-full border border-[#28292C] flex items-center justify-center text-[10px] font-semibold text-white cursor-pointer hover:ring-2 hover:ring-[#F1F3F4]/40 transition-shadow"
             >
               {getInitials(peer.name)}
             </button>
@@ -111,7 +111,7 @@ export function TopBar() {
           type="button"
           onClick={() => setQuickOpenVisible(true)}
           title="Quick Open File (Ctrl+K)"
-          className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-[#1F242D] bg-[#161920] text-[#8B949E] hover:text-[#E6EDF3] hover:border-[#30363D] transition-colors cursor-pointer"
+          className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-[#3C4043] bg-[#242528] text-[#BDC1C6] hover:text-[#E8EAED] hover:bg-[#2D2E31] hover:border-[#9AA0A6] transition-colors cursor-pointer"
         >
           <Search className="w-3.5 h-3.5" />
         </button>
@@ -120,7 +120,7 @@ export function TopBar() {
           type="button"
           disabled={role === 'viewer' || !activeFileId || isRunning}
           onClick={() => runActiveFile()}
-          className="h-7 px-3 inline-flex items-center gap-1.5 rounded-md bg-[#6366F1] hover:bg-[#5558E6] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-medium transition-colors cursor-pointer"
+          className="h-7 px-3 inline-flex items-center gap-1.5 rounded-md bg-[#F1F3F4] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed text-[#202124] text-xs font-medium transition-colors cursor-pointer"
         >
           <Play className="w-3 h-3 fill-current" />
           <span>{isRunning ? 'Running...' : 'Run Code'}</span>
@@ -129,9 +129,9 @@ export function TopBar() {
         <button
           type="button"
           onClick={() => setShareModalOpen(true)}
-          className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#1F242D] bg-[#161920] hover:border-[#30363D] text-xs text-[#E6EDF3] transition-colors cursor-pointer"
+          className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#3C4043] bg-[#242528] hover:bg-[#2D2E31] hover:border-[#9AA0A6] text-xs text-[#E8EAED] transition-colors cursor-pointer"
         >
-          <Share2 className="w-3.5 h-3.5 text-[#8B949E]" />
+          <Share2 className="w-3.5 h-3.5 text-[#BDC1C6]" />
           <span>Share</span>
         </button>
       </div>

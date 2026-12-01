@@ -6,6 +6,9 @@ import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import type { HealthResponse } from '@devsync/shared';
 import { attachYjsServer } from './collab/yjsServer.js';
+import { connectDatabase, isDatabaseConnected } from './db/connect.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerProjectRoutes } from './routes/projects.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -42,6 +45,10 @@ await app.register(cors, {
 
 await app.register(cookie);
 
+await connectDatabase();
+await registerAuthRoutes(app);
+await registerProjectRoutes(app);
+
 attachYjsServer(app.server);
 
 app.get('/', async (): Promise<HealthResponse> => {
@@ -49,6 +56,7 @@ app.get('/', async (): Promise<HealthResponse> => {
     status: 'ok',
     service: 'devsync-server',
     timestamp: new Date().toISOString(),
+    database: isDatabaseConnected() ? 'connected' : 'disconnected',
   };
 });
 
@@ -57,6 +65,7 @@ app.get('/api/health', async (): Promise<HealthResponse> => {
     status: 'ok',
     service: 'devsync-server',
     timestamp: new Date().toISOString(),
+    database: isDatabaseConnected() ? 'connected' : 'disconnected',
   };
 });
 

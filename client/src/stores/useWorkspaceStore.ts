@@ -84,6 +84,7 @@ interface WorkspaceState {
   jumpToLineHandler: ((line: number) => void) | null;
 
   setLocalUser: (patch: Partial<LocalCollabUser>) => void;
+  setProjectContext: (projectId: string) => void;
   joinWorkspace: (name: string, color?: string) => void;
   setIdentityPromptOpen: (open: boolean) => void;
   setCollabStatus: (status: CollabConnectionStatus) => void;
@@ -179,6 +180,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const nextUser: LocalCollabUser = { ...get().localUser, ...patch };
     saveLocalUser(nextUser);
     set({ localUser: nextUser, hasJoined: true });
+  },
+
+  setProjectContext: (nextProjectId) => {
+    const cleanId = nextProjectId.trim();
+    if (!cleanId || cleanId === get().projectId) return;
+    const nextName =
+      cleanId === INITIAL_PROJECT.id ? INITIAL_PROJECT.name : cleanId;
+    set({
+      projectId: cleanId,
+      projectName: nextName,
+      files: [],
+      fileContents: {},
+      expandedFolderIds: [],
+      openTabIds: [],
+      activeFileId: null,
+      diagnosticCount: 0,
+      firstErrorLine: null,
+      removalNotice: null,
+    });
   },
 
   joinWorkspace: (name, color) => {

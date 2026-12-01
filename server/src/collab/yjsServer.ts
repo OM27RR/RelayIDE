@@ -5,21 +5,28 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import { isDatabaseConnected } from '../db/connect.js';
+import { YjsDocumentModel } from '../models/YjsDocument.js';
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
 const PING_INTERVAL_MS = 30000;
+const DB_SAVE_DEBOUNCE_MS = 500;
+const DB_LOAD_ORIGIN = 'mongo-load';
 
 class SharedYDoc extends Y.Doc {
   readonly name: string;
   readonly conns = new Map<WebSocket, Set<number>>();
   readonly awareness: awarenessProtocol.Awareness;
+  readonly readyPromise: Promise<void>;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(name: string) {
     super({ gc: true });
     this.name = name;
     this.awareness = new awarenessProtocol.Awareness(this);
     this.awareness.setLocalState(null);
+    this.readyPromise = this.loadFromDb();
 
     this.awareness.on(
       'update',
@@ -47,13 +54,54 @@ class SharedYDoc extends Y.Doc {
       },
     );
 
-    this.on('update', (update: Uint8Array) => {
+    this.on('update', (update: Uint8Array, origin: unknown) => {
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
       syncProtocol.writeUpdate(encoder, update);
       const payload = encoding.toUint8Array(encoder);
       this.conns.forEach((_, client) => sendMessage(this, client, payload));
+
+      if (origin !== DB_LOAD_ORIGIN) {
+        this.scheduleSave();
+      }
     });
+  }
+
+  private async loadFromDb(): Promise<void> {
+    if (!isDatabaseConnected()) return;
+    try {
+      const record = await YjsDocumentModel.findOne({ docName: this.name }).lean();
+      if (record?.state) {
+        Y.applyUpdate(this, new Uint8Array(record.state), DB_LOAD_ORIGIN);
+      }
+    } catch (err) {
+      console.error(`[yjs-db] Failed to load doc "${this.name}":`, err);
+    }
+  }
+
+  private scheduleSave(): void {
+    if (!isDatabaseConnected()) return;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+    }
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      void this.flushToDb();
+    }, DB_SAVE_DEBOUNCE_MS);
+  }
+
+  async flushToDb(): Promise<void> {
+    if (!isDatabaseConnected()) return;
+    try {
+      const encoded = Buffer.from(Y.encodeStateAsUpdate(this));
+      await YjsDocumentModel.findOneAndUpdate(
+        { docName: this.name },
+        { state: encoded },
+        { upsert: true },
+      );
+    } catch (err) {
+      console.error(`[yjs-db] Failed to save doc "${this.name}":`, err);
+    }
   }
 }
 
@@ -139,11 +187,14 @@ export function attachYjsServer(httpServer: http.Server): WebSocketServer {
     });
   });
 
-  wss.on('connection', (conn, req) => {
+  wss.on('connection', async (conn, req) => {
     conn.binaryType = 'arraybuffer';
     const roomName = extractRoomName(req.url);
     const doc = getOrCreateDoc(roomName);
     doc.conns.set(conn, new Set());
+
+    let ready = false;
+    const queuedMessages: Uint8Array[] = [];
 
     conn.on('message', (raw) => {
       const bytes =
@@ -152,6 +203,10 @@ export function attachYjsServer(httpServer: http.Server): WebSocketServer {
           : Array.isArray(raw)
             ? new Uint8Array(Buffer.concat(raw))
             : new Uint8Array(raw);
+      if (!ready) {
+        queuedMessages.push(bytes);
+        return;
+      }
       handleMessage(conn, doc, bytes);
     });
 
@@ -181,6 +236,16 @@ export function attachYjsServer(httpServer: http.Server): WebSocketServer {
       closeConnection(doc, conn);
       clearInterval(pingTimer);
     });
+
+    await doc.readyPromise;
+    ready = true;
+
+    for (const queued of queuedMessages) {
+      handleMessage(conn, doc, queued);
+    }
+    queuedMessages.length = 0;
+
+    if (conn.readyState !== WebSocket.OPEN) return;
 
     const syncEncoder = encoding.createEncoder();
     encoding.writeVarUint(syncEncoder, MESSAGE_SYNC);

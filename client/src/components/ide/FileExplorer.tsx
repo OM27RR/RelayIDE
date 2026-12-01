@@ -55,22 +55,22 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
         style={{ paddingLeft: `${depth * 14 + 10}px` }}
         className={`group h-7 pr-2 flex items-center justify-between text-xs cursor-pointer transition-colors ${
           isActive
-            ? 'bg-[#1A1F29] text-[#E6EDF3] border-r-2 border-[#6366F1]'
-            : 'text-[#8B949E] hover:bg-[#161920] hover:text-[#E6EDF3]'
+            ? 'bg-[#35363A] text-[#F1F3F4] border-r-2 border-[#F1F3F4]'
+            : 'text-[#BDC1C6] hover:bg-[#2D2E31] hover:text-[#E8EAED]'
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
           {isFolder ? (
             <>
               {isExpanded ? (
-                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[#6E7681]" />
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[#9AA0A6]" />
               ) : (
-                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#6E7681]" />
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#9AA0A6]" />
               )}
               {isExpanded ? (
-                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[#8B949E]" />
+                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[#BDC1C6]" />
               ) : (
-                <Folder className="w-3.5 h-3.5 shrink-0 text-[#8B949E]" />
+                <Folder className="w-3.5 h-3.5 shrink-0 text-[#BDC1C6]" />
               )}
             </>
           ) : (
@@ -91,7 +91,7 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
               e.stopPropagation();
               deleteNode(node.id);
             }}
-            className="opacity-0 group-hover:opacity-100 p-0.5 text-[#6E7681] hover:text-rose-400 transition-opacity cursor-pointer"
+            className="opacity-0 group-hover:opacity-100 p-0.5 text-[#9AA0A6] hover:text-[#F28B82] transition-opacity cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />
           </button>
@@ -148,11 +148,11 @@ export function FileExplorer() {
   };
 
   return (
-    <aside className="w-60 shrink-0 border-r border-[#1F242D] bg-[#101217] flex flex-col select-none">
+    <aside className="w-60 shrink-0 border-r border-[#3C4043] bg-[#242528] flex flex-col select-none">
       {activityTab === 'explorer' && (
         <>
-          <div className="h-9 px-3 flex items-center justify-between border-b border-[#1F242D]/60">
-            <span className="text-[11px] font-semibold tracking-wider text-[#7D8590]">
+          <div className="h-9 px-3 flex items-center justify-between border-b border-[#3C4043]">
+            <span className="text-[11px] font-semibold tracking-wider text-[#BDC1C6]">
               EXPLORER
             </span>
             {role !== 'viewer' && (
@@ -164,7 +164,7 @@ export function FileExplorer() {
                     setCreatingType('file');
                     setDraftName('');
                   }}
-                  className="p-1 rounded text-[#7D8590] hover:text-[#E6EDF3] hover:bg-[#1A1F29] cursor-pointer"
+                  className="p-1 rounded text-[#BDC1C6] hover:text-[#E8EAED] hover:bg-[#2D2E31] cursor-pointer"
                 >
                   <FilePlus2 className="w-3.5 h-3.5" />
                 </button>
@@ -175,7 +175,7 @@ export function FileExplorer() {
                     setCreatingType('folder');
                     setDraftName('');
                   }}
-                  className="p-1 rounded text-[#7D8590] hover:text-[#E6EDF3] hover:bg-[#1A1F29] cursor-pointer"
+                  className="p-1 rounded text-[#BDC1C6] hover:text-[#E8EAED] hover:bg-[#2D2E31] cursor-pointer"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                 </button>
@@ -184,7 +184,7 @@ export function FileExplorer() {
           </div>
 
           {creatingType && (
-            <div className="p-2 border-b border-[#1F242D]">
+            <div className="p-2 border-b border-[#3C4043]">
               <input
                 autoFocus
                 value={draftName}
@@ -202,7 +202,7 @@ export function FileExplorer() {
                 }}
                 onBlur={submitDraft}
                 placeholder={creatingType === 'file' ? 'e.g. main.py' : 'folder name'}
-                className="w-full px-2 py-1 rounded bg-[#0D0F12] border border-[#6366F1] text-xs text-[#E6EDF3] outline-none font-mono"
+                className="w-full px-2 py-1 rounded bg-[#28292C] border border-[#F1F3F4] text-xs text-[#E8EAED] outline-none font-mono"
               />
             </div>
           )}
@@ -210,7 +210,7 @@ export function FileExplorer() {
           <div className="flex-1 overflow-y-auto py-1">
             {rootNodes.length === 0 && !creatingType ? (
               <div className="px-3 py-6 text-center space-y-2.5">
-                <p className="text-xs text-[#7D8590]">No files in workspace yet.</p>
+                <p className="text-xs text-[#BDC1C6]">No files in workspace yet.</p>
                 {role !== 'viewer' && (
                   <div className="flex items-center justify-center gap-2">
                     <button
@@ -219,7 +219,7 @@ export function FileExplorer() {
                         setCreatingType('file');
                         setDraftName('');
                       }}
-                      className="px-2.5 py-1 rounded bg-[#161920] border border-[#1F242D] hover:border-[#30363D] text-[11px] text-[#E6EDF3] cursor-pointer"
+                      className="px-2.5 py-1 rounded bg-[#28292C] border border-[#3C4043] hover:bg-[#2D2E31] hover:border-[#9AA0A6] text-[11px] text-[#E8EAED] cursor-pointer"
                     >
                       + New File
                     </button>
@@ -229,7 +229,7 @@ export function FileExplorer() {
                         setCreatingType('folder');
                         setDraftName('');
                       }}
-                      className="px-2.5 py-1 rounded bg-[#161920] border border-[#1F242D] hover:border-[#30363D] text-[11px] text-[#E6EDF3] cursor-pointer"
+                      className="px-2.5 py-1 rounded bg-[#28292C] border border-[#3C4043] hover:bg-[#2D2E31] hover:border-[#9AA0A6] text-[11px] text-[#E8EAED] cursor-pointer"
                     >
                       + Folder
                     </button>
@@ -247,8 +247,8 @@ export function FileExplorer() {
 
       {activityTab === 'search' && (
         <div className="flex flex-col h-full">
-          <div className="h-9 px-3 flex items-center border-b border-[#1F242D]/60">
-            <span className="text-[11px] font-semibold tracking-wider text-[#7D8590]">
+          <div className="h-9 px-3 flex items-center border-b border-[#3C4043]">
+            <span className="text-[11px] font-semibold tracking-wider text-[#BDC1C6]">
               SEARCH FILES
             </span>
           </div>
@@ -257,7 +257,7 @@ export function FileExplorer() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter files..."
-              className="w-full px-2.5 py-1.5 rounded bg-[#0D0F12] border border-[#1F242D] focus:border-[#6366F1] text-xs text-[#E6EDF3] outline-none"
+              className="w-full px-2.5 py-1.5 rounded bg-[#28292C] border border-[#3C4043] focus:border-[#F1F3F4] text-xs text-[#E8EAED] placeholder:text-[#9AA0A6] outline-none"
             />
           </div>
           <div className="flex-1 overflow-y-auto px-1">
@@ -272,7 +272,7 @@ export function FileExplorer() {
                   key={file.id}
                   type="button"
                   onClick={() => openFile(file.id)}
-                  className="w-full px-2.5 py-1.5 text-left text-xs text-[#8B949E] hover:bg-[#161920] hover:text-[#E6EDF3] rounded cursor-pointer truncate"
+                  className="w-full px-2.5 py-1.5 text-left text-xs text-[#BDC1C6] hover:bg-[#2D2E31] hover:text-[#E8EAED] rounded cursor-pointer truncate"
                 >
                   {file.name}
                 </button>
@@ -283,19 +283,19 @@ export function FileExplorer() {
 
       {activityTab === 'collaborators' && (
         <div className="flex flex-col h-full">
-          <div className="h-9 px-3 flex items-center justify-between border-b border-[#1F242D]/60">
-            <span className="text-[11px] font-semibold tracking-wider text-[#7D8590]">
+          <div className="h-9 px-3 flex items-center justify-between border-b border-[#3C4043]">
+            <span className="text-[11px] font-semibold tracking-wider text-[#BDC1C6]">
               ACTIVE NOW ({onlinePeers.length || collaborators.length})
             </span>
           </div>
 
           {activeFile && (
-            <div className="px-3 py-2 border-b border-[#1F242D]/60 bg-[#0D0F12]/60 flex items-center justify-between gap-2 text-[11px]">
+            <div className="px-3 py-2 border-b border-[#3C4043] bg-[#28292C] flex items-center justify-between gap-2 text-[11px]">
               <div className="min-w-0">
-                <div className="font-mono text-[#E6EDF3] truncate">
+                <div className="font-mono text-[#E8EAED] truncate">
                   {activeFile.name}
                 </div>
-                <div className="text-[#7D8590] truncate">
+                <div className="text-[#9AA0A6] truncate">
                   {activeFile.ownerName
                     ? `Owner: ${activeFile.ownerName}`
                     : 'No owner assigned'}
@@ -305,7 +305,7 @@ export function FileExplorer() {
                 <button
                   type="button"
                   onClick={() => claimFileOwnership(activeFile.id)}
-                  className="px-2 py-0.5 rounded bg-[#6366F1] hover:bg-[#5558E6] text-[10px] font-medium text-white shrink-0 cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-[#F1F3F4] hover:opacity-90 text-[10px] font-medium text-[#202124] shrink-0 cursor-pointer"
                 >
                   Claim Owner
                 </button>
@@ -333,7 +333,7 @@ export function FileExplorer() {
                   return (
                     <div
                       key={peer.clientId}
-                      className="p-2 rounded-md bg-[#14171E] border border-[#1F242D] flex items-center justify-between gap-2"
+                      className="p-2 rounded-md bg-[#28292C] border border-[#3C4043] flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
@@ -342,16 +342,16 @@ export function FileExplorer() {
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-medium text-[#E6EDF3] truncate">
+                            <span className="text-xs font-medium text-[#E8EAED] truncate">
                               {peer.name}
                             </span>
                             {peer.typingStatus === 'typing' && (
-                              <span className="text-[10px] text-emerald-400 font-mono">
+                              <span className="text-[10px] text-[#5BB974] font-mono">
                                 typing...
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] font-mono text-[#7D8590] truncate">
+                          <div className="text-[11px] font-mono text-[#9AA0A6] truncate">
                             {isRemoved
                               ? 'Removed from this file'
                               : viewing
@@ -369,8 +369,8 @@ export function FileExplorer() {
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] ${
                             isPeerOwner
-                              ? 'bg-[#6366F1]/20 text-[#A5B4FC]'
-                              : 'bg-[#1F242D] text-[#C9D1D9]'
+                              ? 'bg-[#35363A] text-[#F1F3F4]'
+                              : 'bg-[#303134] text-[#BDC1C6]'
                           }`}
                         >
                           {activeFile
@@ -387,7 +387,7 @@ export function FileExplorer() {
                             onClick={() =>
                               removeMemberFromFile(activeFile.id, peer.userId)
                             }
-                            className="p-1 rounded text-[#8B949E] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            className="p-1 rounded text-[#9AA0A6] hover:text-[#F28B82] hover:bg-[#5C1B18]/40 transition-colors cursor-pointer"
                           >
                             <UserMinus className="w-3.5 h-3.5" />
                           </button>
@@ -399,15 +399,15 @@ export function FileExplorer() {
               : collaborators.map((c) => (
                   <div
                     key={c.userId}
-                    className="p-2 rounded-md bg-[#14171E] border border-[#1F242D] flex items-center justify-between gap-2"
+                    className="p-2 rounded-md bg-[#28292C] border border-[#3C4043] flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-medium text-[#E6EDF3] truncate">
+                      <div className="text-xs font-medium text-[#E8EAED] truncate">
                         {c.name}
                       </div>
-                      <div className="text-[11px] text-[#7D8590] truncate">{c.email}</div>
+                      <div className="text-[11px] text-[#9AA0A6] truncate">{c.email}</div>
                     </div>
-                    <span className="px-1.5 py-0.5 rounded bg-[#1F242D] text-[10px] capitalize text-[#C9D1D9]">
+                    <span className="px-1.5 py-0.5 rounded bg-[#303134] text-[10px] capitalize text-[#BDC1C6]">
                       {c.role}
                     </span>
                   </div>
@@ -416,8 +416,8 @@ export function FileExplorer() {
             {activeFile &&
               isActiveFileOwner &&
               (activeFile.removedUserIds?.length ?? 0) > 0 && (
-                <div className="pt-2 border-t border-[#1F242D]/60 space-y-1.5">
-                  <div className="text-[10px] font-semibold tracking-wider text-[#7D8590] px-1">
+                <div className="pt-2 border-t border-[#3C4043] space-y-1.5">
+                  <div className="text-[10px] font-semibold tracking-wider text-[#9AA0A6] px-1">
                     REMOVED FROM {activeFile.name.toUpperCase()}
                   </div>
                   {activeFile.removedUserIds!.map((removedId) => {
@@ -426,15 +426,15 @@ export function FileExplorer() {
                     return (
                       <div
                         key={removedId}
-                        className="px-2 py-1.5 rounded bg-[#0D0F12] border border-[#1F242D] flex items-center justify-between gap-2 text-xs"
+                        className="px-2 py-1.5 rounded bg-[#28292C] border border-[#3C4043] flex items-center justify-between gap-2 text-xs"
                       >
-                        <span className="text-[#8B949E] truncate">{label}</span>
+                        <span className="text-[#BDC1C6] truncate">{label}</span>
                         <button
                           type="button"
                           onClick={() =>
                             restoreMemberToFile(activeFile.id, removedId)
                           }
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#161920] border border-[#1F242D] text-[10px] text-[#C9D1D9] hover:text-white cursor-pointer"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2D2E31] border border-[#3C4043] text-[10px] text-[#E8EAED] hover:bg-[#35363A] cursor-pointer"
                         >
                           <RotateCcw className="w-2.5 h-2.5" />
                           Restore
@@ -450,11 +450,11 @@ export function FileExplorer() {
 
       {activityTab === 'ai' && (
         <div className="p-3 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-[#E6EDF3]">
-            <Sparkles className="w-3.5 h-3.5 text-[#818CF8]" />
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#E8EAED]">
+            <Sparkles className="w-3.5 h-3.5 text-[#F1F3F4]" />
             <span>DevSync AI Assistant</span>
           </div>
-          <p className="text-xs text-[#7D8590] leading-relaxed">
+          <p className="text-xs text-[#BDC1C6] leading-relaxed">
             Context-aware code explanation and debugging will connect here in Phase 3
             via the backend OpenAI service layer.
           </p>

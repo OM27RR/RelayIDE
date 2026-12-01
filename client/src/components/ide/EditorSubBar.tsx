@@ -20,9 +20,9 @@ export function EditorSubBar() {
   const meta = getLanguageMeta(activeFile.name);
 
   return (
-    <div className="h-8 shrink-0 border-b border-[#1F242D]/70 bg-[#0D0F12] px-3 flex items-center justify-between text-[11px] text-[#7D8590] select-none">
+    <div className="h-8 shrink-0 border-b border-[#3C4043] bg-[#202124] px-3 flex items-center justify-between text-[11px] text-[#9AA0A6] select-none">
       <div className="flex items-center gap-2 font-mono">
-        <span className="text-[#C9D1D9]">{meta.displayName}</span>
+        <span className="text-[#E8EAED]">{meta.displayName}</span>
         <span>·</span>
         <span>{meta.runtimeLabel}</span>
         <span>·</span>
@@ -35,7 +35,7 @@ export function EditorSubBar() {
             type="button"
             onClick={jumpToFirstError}
             title="Jump to first syntax error"
-            className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 font-sans text-[10px] cursor-pointer"
+            className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#5C1B18] text-[#FAD2CF] hover:bg-[#5C1B18]/80 font-sans text-[10px] cursor-pointer"
           >
             <AlertCircle className="w-3 h-3" />
             <span>
@@ -45,7 +45,7 @@ export function EditorSubBar() {
         )}
 
         {role === 'viewer' && (
-          <span className="ml-2 px-1.5 py-0.5 rounded bg-[#1F242D] text-[#E6EDF3] font-sans text-[10px]">
+          <span className="ml-2 px-1.5 py-0.5 rounded bg-[#303134] text-[#E8EAED] font-sans text-[10px]">
             Read-only
           </span>
         )}
@@ -69,10 +69,10 @@ export function EditorSubBar() {
           }
           className={`inline-flex items-center ${
             collabStatus === 'connected'
-              ? 'text-emerald-400'
+              ? 'text-[#5BB974]'
               : collabStatus === 'connecting'
-                ? 'text-amber-400'
-                : 'text-rose-400'
+                ? 'text-[#FFB59A]'
+                : 'text-[#F28B82]'
           }`}
         >
           {collabStatus === 'disconnected' ? (
@@ -87,16 +87,16 @@ export function EditorSubBar() {
           onClick={toggleLiveCursors}
           title={`Live Cursors: ${liveCursorsEnabled ? 'On' : 'Off'}`}
           aria-label={`Live Cursors: ${liveCursorsEnabled ? 'On' : 'Off'}`}
-          className="inline-flex items-center hover:text-[#E6EDF3] transition-colors cursor-pointer"
+          className="inline-flex items-center hover:text-[#E8EAED] transition-colors cursor-pointer"
         >
           <Radio
             className={`w-3.5 h-3.5 ${
-              liveCursorsEnabled ? 'text-[#818CF8]' : 'text-[#484F58]'
+              liveCursorsEnabled ? 'text-[#F1F3F4]' : 'text-[#9AA0A6]/40'
             }`}
           />
         </button>
 
-        <span className="inline-flex items-center gap-1 text-emerald-400">
+        <span className="inline-flex items-center gap-1 text-[#5BB974]">
           <Check className="w-3 h-3" />
           <span>{saveStatus === 'saving' ? 'Saving...' : 'Saved'}</span>
         </span>

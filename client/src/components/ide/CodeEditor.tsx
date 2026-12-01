@@ -69,18 +69,20 @@ export function CodeEditor() {
       base: 'vs-dark',
       inherit: true,
       rules: [
-        { token: 'comment', foreground: '6E7681', fontStyle: 'italic' },
-        { token: 'keyword', foreground: 'A5B4FC' },
-        { token: 'string', foreground: '86EFAC' },
-        { token: 'number', foreground: 'FCD34D' },
+        { token: 'comment', foreground: '9AA0A6', fontStyle: 'italic' },
+        { token: 'keyword', foreground: 'F1F3F4', fontStyle: 'bold' },
+        { token: 'string', foreground: 'A8DAB5' },
+        { token: 'number', foreground: 'FFB59A' },
       ],
       colors: {
-        'editor.background': '#0D0F12',
-        'editor.lineHighlightBackground': '#141820',
-        'editorLineNumber.foreground': '#484F58',
-        'editorLineNumber.activeForeground': '#8B949E',
-        'editorCursor.foreground': '#E6EDF3',
-        'editor.selectionBackground': '#6366F138',
+        'editor.background': '#202124',
+        'editor.foreground': '#E8EAED',
+        'editor.lineHighlightBackground': '#28292C',
+        'editorLineNumber.foreground': '#686C72',
+        'editorLineNumber.activeForeground': '#E8EAED',
+        'editorCursor.foreground': '#F1F3F4',
+        'editor.selectionBackground': '#F1F3F426',
+        'editorGutter.background': '#202124',
       },
     });
     monaco.editor.setTheme('devsync-dark');
@@ -267,14 +269,14 @@ export function CodeEditor() {
 
   return (
     <div
-      className={`relative flex-1 min-h-0 bg-[#0D0F12] ${
+      className={`relative flex-1 min-h-0 bg-[#202124] ${
         liveCursorsEnabled ? '' : 'hide-remote-cursors'
       }`}
     >
       {!activeFile && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0D0F12] text-xs text-[#7D8590]">
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#202124] text-xs text-[#BDC1C6]">
           <span>No file open</span>
-          <span className="text-[11px] text-[#484F58]">
+          <span className="text-[11px] text-[#9AA0A6]">
             Create a file from the Explorer to start coding.
           </span>
         </div>

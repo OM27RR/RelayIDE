@@ -14,7 +14,7 @@ export function ActivityRail() {
   const setActivityTab = useWorkspaceStore((s) => s.setActivityTab);
 
   return (
-    <aside className="w-11 shrink-0 border-r border-[#1F242D] bg-[#0D0F12] flex flex-col items-center py-2 gap-1 select-none">
+    <aside className="w-11 shrink-0 border-r border-[#3C4043] bg-[#17181B] flex flex-col items-center py-2 gap-1 select-none">
       {ITEMS.map(({ id, label, icon: Icon }) => {
         const active = sidebarOpen && activityTab === id;
         return (
@@ -25,12 +25,12 @@ export function ActivityRail() {
             onClick={() => setActivityTab(id)}
             className={`relative w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
               active
-                ? 'text-[#E6EDF3] bg-[#161920]'
-                : 'text-[#6E7681] hover:text-[#C9D1D9] hover:bg-[#161920]/60'
+                ? 'text-[#F1F3F4] bg-[#2D2E31]'
+                : 'text-[#9AA0A6] hover:text-[#E8EAED] hover:bg-[#28292C]'
             }`}
           >
             {active && (
-              <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-[#6366F1]" />
+              <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-[#F1F3F4]" />
             )}
             <Icon className="w-4 h-4" />
           </button>

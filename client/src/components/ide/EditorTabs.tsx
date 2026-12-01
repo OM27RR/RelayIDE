@@ -12,7 +12,7 @@ export function EditorTabs() {
   if (openTabIds.length === 0) return null;
 
   return (
-    <div className="h-9 shrink-0 border-b border-[#1F242D] bg-[#0F1116] flex items-center overflow-x-auto select-none">
+    <div className="h-9 shrink-0 border-b border-[#3C4043] bg-[#242528] flex items-center overflow-x-auto select-none">
       {openTabIds.map((id) => {
         const file = files.find((f) => f.id === id);
         if (!file) return null;
@@ -23,10 +23,10 @@ export function EditorTabs() {
           <div
             key={id}
             onClick={() => openFile(id)}
-            className={`group h-full px-3 border-r border-[#1F242D] flex items-center gap-2 text-xs cursor-pointer shrink-0 transition-colors ${
+            className={`group h-full px-3 border-r border-[#3C4043] flex items-center gap-2 text-xs cursor-pointer shrink-0 transition-colors ${
               active
-                ? 'bg-[#0D0F12] text-[#E6EDF3] border-t-2 border-t-[#6366F1]'
-                : 'bg-[#111318] text-[#7D8590] hover:text-[#C9D1D9] border-t-2 border-t-transparent'
+                ? 'bg-[#202124] text-[#E8EAED] border-t-2 border-t-[#F1F3F4]'
+                : 'bg-[#242528] text-[#9AA0A6] hover:text-[#E8EAED] hover:bg-[#28292C] border-t-2 border-t-transparent'
             }`}
           >
             <span className={`text-[9px] font-mono font-semibold ${meta.badgeColorClass}`}>
@@ -40,7 +40,7 @@ export function EditorTabs() {
                 e.stopPropagation();
                 closeTab(id);
               }}
-              className="opacity-60 group-hover:opacity-100 hover:text-[#E6EDF3] p-0.5 rounded cursor-pointer"
+              className="opacity-60 group-hover:opacity-100 hover:text-[#E8EAED] p-0.5 rounded cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>

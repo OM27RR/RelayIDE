@@ -24,9 +24,9 @@ export function TerminalPane() {
       fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
       fontSize: 12,
       theme: {
-        background: '#0D0F12',
-        foreground: '#E6EDF3',
-        cursor: '#818CF8',
+        background: '#202124',
+        foreground: '#E8EAED',
+        cursor: '#F1F3F4',
       },
     });
     const fitAddon = new FitAddon();
@@ -86,5 +86,5 @@ export function TerminalPane() {
     };
   }, []);
 
-  return <div ref={containerRef} className="h-full w-full p-2 bg-[#0D0F12]" />;
+  return <div ref={containerRef} className="h-full w-full p-2 bg-[#202124]" />;
 }

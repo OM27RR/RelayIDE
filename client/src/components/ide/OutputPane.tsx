@@ -11,7 +11,7 @@ export function OutputPane() {
 
   if (!record) {
     return (
-      <div className="p-3 text-xs font-mono text-[#7D8590]">
+      <div className="p-3 text-xs font-mono text-[#9AA0A6]">
         Click "Run Code" to execute the active file.
       </div>
     );
@@ -31,7 +31,7 @@ export function OutputPane() {
       <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
         <span
           className={`inline-flex items-center gap-1.5 font-medium ${
-            ok ? 'text-emerald-400' : 'text-rose-400'
+            ok ? 'text-[#5BB974]' : 'text-[#F28B82]'
           }`}
         >
           {ok ? (
@@ -41,19 +41,19 @@ export function OutputPane() {
           )}
           {ok ? 'Success' : `Exit ${record.exitCode}`}
         </span>
-        <span className="text-[#C9D1D9]">{record.command}</span>
-        <span className="text-[#7D8590]">{meta.runtimeLabel}</span>
-        <span className="text-[#7D8590]">{record.durationMs}ms</span>
-        <span className="text-[#6E7681]">{timeLabel}</span>
+        <span className="text-[#E8EAED]">{record.command}</span>
+        <span className="text-[#BDC1C6]">{meta.runtimeLabel}</span>
+        <span className="text-[#BDC1C6]">{record.durationMs}ms</span>
+        <span className="text-[#9AA0A6]">{timeLabel}</span>
       </div>
 
       {record.stdout && (
-        <pre className="whitespace-pre-wrap text-[#C9D1D9] leading-relaxed">
+        <pre className="whitespace-pre-wrap text-[#E8EAED] leading-relaxed">
           {record.stdout}
         </pre>
       )}
       {record.stderr && (
-        <pre className="whitespace-pre-wrap text-rose-400 leading-relaxed">
+        <pre className="whitespace-pre-wrap text-[#F28B82] leading-relaxed">
           {record.stderr}
         </pre>
       )}
