@@ -16,13 +16,36 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 export function WorkspacePage() {
   const { projectId } = useParams<{ projectId?: string }>();
+  const activeProjectId = useWorkspaceStore((s) => s.projectId);
   const setProjectContext = useWorkspaceStore((s) => s.setProjectContext);
+  const loadExecutions = useWorkspaceStore((s) => s.loadExecutions);
+  const runActiveFile = useWorkspaceStore((s) => s.runActiveFile);
+  const flashSaved = useWorkspaceStore((s) => s.flashSaved);
 
   useEffect(() => {
     if (projectId) {
       setProjectContext(projectId);
     }
   }, [projectId, setProjectContext]);
+
+  useEffect(() => {
+    void loadExecutions(activeProjectId);
+  }, [activeProjectId, loadExecutions]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void runActiveFile();
+      } else if (e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        flashSaved();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [runActiveFile, flashSaved]);
 
   useWorkspaceSync();
   const removalNotice = useWorkspaceStore((s) => s.removalNotice);

@@ -3,7 +3,9 @@ import mongoose, { Schema, type Document } from 'mongoose';
 export interface UserDocument extends Document {
   name: string;
   email: string;
-  passwordHash: string;
+  passwordHash?: string;
+  githubId?: string;
+  githubUsername?: string;
   avatarColor: string;
   createdAt: Date;
   updatedAt: Date;
@@ -19,7 +21,9 @@ const UserSchema = new Schema<UserDocument>(
       lowercase: true,
       trim: true,
     },
-    passwordHash: { type: String, required: true },
+    passwordHash: { type: String, required: false },
+    githubId: { type: String, required: false, unique: true, sparse: true },
+    githubUsername: { type: String, required: false, trim: true },
     avatarColor: { type: String, default: '#6366F1' },
   },
   { timestamps: true },

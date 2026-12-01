@@ -2,12 +2,23 @@ import { useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import { getYjsWsUrl } from '@/collab/yjsClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { getFilePath } from '@/utils/languageMeta';
+
+function getTerminalWsUrl(projectId: string): string {
+  const base = getYjsWsUrl().replace(/\/+$/, '');
+  const wsRoot = base.endsWith('/ws') ? base : `${base}/ws`;
+  return `${wsRoot}/terminal?projectId=${encodeURIComponent(projectId)}`;
+}
 
 export function TerminalPane() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+
+  const projectId = useWorkspaceStore((s) => s.projectId);
   const bottomHeight = useWorkspaceStore((s) => s.bottomHeight);
   const bottomTab = useWorkspaceStore((s) => s.bottomTab);
   const bottomCollapsed = useWorkspaceStore((s) => s.bottomCollapsed);
@@ -34,34 +45,88 @@ export function TerminalPane() {
     term.open(el);
     fitAddon.fit();
 
-    term.writeln('\x1b[38;5;105mDevSync Sandbox Terminal\x1b[0m (Stage 1 local shell preview)');
-    term.write('\x1b[32malgolab\x1b[0m$ ');
+    termRef.current = term;
+    fitAddonRef.current = fitAddon;
 
-    let lineBuffer = '';
+    term.writeln(`\x1b[90mConnecting to DevSync terminal (${projectId})...\x1b[0m`);
+
+    const ws = new WebSocket(getTerminalWsUrl(projectId));
+    wsRef.current = ws;
+
+    let fallbackActive = false;
+    let localLine = '';
+
+    ws.onopen = () => {
+      const { files, fileContents } = useWorkspaceStore.getState();
+      const syncPayload = files
+        .filter((f) => f.type === 'file')
+        .map((f) => ({
+          path: getFilePath(f.id, files),
+          content: fileContents[f.id] ?? '',
+        }));
+      ws.send(JSON.stringify({ type: 'sync', files: syncPayload }));
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(String(event.data)) as {
+          type?: string;
+          data?: string;
+          mode?: string;
+        };
+        if (msg.type === 'ready') {
+          term.writeln(
+            `\x1b[32mConnected\x1b[0m \x1b[90m(mode: ${msg.mode || 'host'})\x1b[0m`,
+          );
+        } else if (msg.type === 'output' && typeof msg.data === 'string') {
+          term.write(msg.data);
+        }
+      } catch {
+        term.write(String(event.data));
+      }
+    };
+
+    ws.onerror = () => {
+      if (!fallbackActive) {
+        fallbackActive = true;
+        term.writeln('\r\n\x1b[33mBackend terminal unavailable; using local preview shell.\x1b[0m');
+        term.write(`\x1b[32m${projectId}\x1b[0m$ `);
+      }
+    };
+
+    ws.onclose = () => {
+      if (!fallbackActive) {
+        fallbackActive = true;
+        term.writeln('\r\n\x1b[90m[Terminal disconnected]\x1b[0m');
+      }
+    };
+
     term.onData((data) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'input', data }));
+        return;
+      }
+
       if (data === '\r') {
         term.writeln('');
-        if (lineBuffer.trim() === 'clear') {
+        if (localLine.trim() === 'clear') {
           term.clear();
-        } else if (lineBuffer.trim()) {
-          term.writeln(`Executed locally: ${lineBuffer.trim()} (PTY WebSocket connects in Stage 2)`);
+        } else if (localLine.trim()) {
+          term.writeln(`Backend offline — cannot execute "${localLine.trim()}" remotely.`);
         }
-        lineBuffer = '';
-        term.write('\x1b[32malgolab\x1b[0m$ ');
+        localLine = '';
+        term.write(`\x1b[32m${projectId}\x1b[0m$ `);
       } else if (data === '\u007F') {
-        if (lineBuffer.length > 0) {
-          lineBuffer = lineBuffer.slice(0, -1);
+        if (localLine.length > 0) {
+          localLine = localLine.slice(0, -1);
           term.write('\b \b');
         }
       } else {
-        lineBuffer += data;
+        localLine += data;
         term.write(data);
       }
     });
-
-    termRef.current = term;
-    fitAddonRef.current = fitAddon;
-  }, [isVisible]);
+  }, [isVisible, projectId]);
 
   useEffect(() => {
     const safeFit = () => {
@@ -80,11 +145,13 @@ export function TerminalPane() {
 
   useEffect(() => {
     return () => {
+      wsRef.current?.close();
+      wsRef.current = null;
       termRef.current?.dispose();
       termRef.current = null;
       fitAddonRef.current = null;
     };
-  }, []);
+  }, [projectId]);
 
   return <div ref={containerRef} className="h-full w-full p-2 bg-[#202124]" />;
 }

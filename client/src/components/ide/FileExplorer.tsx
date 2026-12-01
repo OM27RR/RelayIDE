@@ -30,7 +30,11 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
   const role = useWorkspaceStore((s) => s.role);
   const toggleFolder = useWorkspaceStore((s) => s.toggleFolder);
   const openFile = useWorkspaceStore((s) => s.openFile);
+  const renameNode = useWorkspaceStore((s) => s.renameNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
+
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState(node.name);
 
   const isFolder = node.type === 'folder';
   const isExpanded = expandedFolderIds.includes(node.id);
@@ -80,7 +84,44 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
               {meta?.badgeText}
             </span>
           )}
-          <span className="truncate">{node.name}</span>
+          {isRenaming ? (
+            <input
+              autoFocus
+              value={renameDraft}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  renameNode(node.id, renameDraft);
+                  setIsRenaming(false);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setRenameDraft(node.name);
+                  setIsRenaming(false);
+                }
+              }}
+              onBlur={() => {
+                renameNode(node.id, renameDraft);
+                setIsRenaming(false);
+              }}
+              className="w-full px-1 py-0.5 rounded bg-[#28292C] border border-[#F1F3F4] text-xs text-[#E8EAED] outline-none font-mono"
+            />
+          ) : (
+            <span
+              onDoubleClick={(e) => {
+                if (role === 'viewer') return;
+                e.stopPropagation();
+                setRenameDraft(node.name);
+                setIsRenaming(true);
+              }}
+              title={role === 'viewer' ? node.name : `${node.name} (double-click to rename)`}
+              className="truncate"
+            >
+              {node.name}
+            </span>
+          )}
         </div>
 
         {canDelete && (

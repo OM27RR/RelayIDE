@@ -11,17 +11,39 @@ export function getApiBaseUrl(): string {
 
 export function getStoredAuthToken(): string | null {
   try {
-    return window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    return (
+      window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY) ||
+      window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)
+    );
   } catch {
     return null;
   }
 }
 
-export function saveAuthSession(email: string, token?: string): void {
+export function getStoredAuthEmail(): string | null {
   try {
-    window.sessionStorage.setItem(AUTH_EMAIL_STORAGE_KEY, email);
+    return (
+      window.sessionStorage.getItem(AUTH_EMAIL_STORAGE_KEY) ||
+      window.localStorage.getItem(AUTH_EMAIL_STORAGE_KEY)
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthSession(
+  email: string,
+  token?: string,
+  persistent = true,
+): void {
+  try {
+    const target = persistent ? window.localStorage : window.sessionStorage;
+    const other = persistent ? window.sessionStorage : window.localStorage;
+    target.setItem(AUTH_EMAIL_STORAGE_KEY, email);
+    other.removeItem(AUTH_EMAIL_STORAGE_KEY);
     if (token) {
-      window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+      target.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+      other.removeItem(AUTH_TOKEN_STORAGE_KEY);
     }
   } catch {
     // Ignore storage errors
@@ -32,6 +54,8 @@ export function clearAuthSession(): void {
   try {
     window.sessionStorage.removeItem(AUTH_EMAIL_STORAGE_KEY);
     window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(AUTH_EMAIL_STORAGE_KEY);
+    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import {
-  AUTH_EMAIL_STORAGE_KEY,
   apiFetch,
   clearAuthSession,
+  getStoredAuthEmail,
   saveAuthSession,
 } from '@/utils/apiClient';
 
@@ -89,16 +89,9 @@ export function WorkspaceWelcomePage() {
   const [recentProjects, setRecentProjects] = useState<RecentProjectItem[]>(
     DEFAULT_RECENT_PROJECTS,
   );
-  const [userEmail, setUserEmail] = useState<string>(() => {
-    try {
-      return (
-        window.sessionStorage.getItem(AUTH_EMAIL_STORAGE_KEY) ||
-        'alex.chen@gmail.com'
-      );
-    } catch {
-      return 'alex.chen@gmail.com';
-    }
-  });
+  const [userEmail, setUserEmail] = useState<string>(
+    () => getStoredAuthEmail() || 'alex.chen@gmail.com',
+  );
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 

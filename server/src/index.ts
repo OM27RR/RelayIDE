@@ -5,9 +5,11 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import type { HealthResponse } from '@devsync/shared';
+import { attachTerminalServer } from './collab/terminalServer.js';
 import { attachYjsServer } from './collab/yjsServer.js';
 import { connectDatabase, isDatabaseConnected } from './db/connect.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerExecuteRoutes } from './routes/execute.js';
 import { registerProjectRoutes } from './routes/projects.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,8 +50,10 @@ await app.register(cookie);
 await connectDatabase();
 await registerAuthRoutes(app);
 await registerProjectRoutes(app);
+await registerExecuteRoutes(app);
 
 attachYjsServer(app.server);
+attachTerminalServer(app.server);
 
 app.get('/', async (): Promise<HealthResponse> => {
   return {

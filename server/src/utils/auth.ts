@@ -51,14 +51,18 @@ export function getRequestUser(req: FastifyRequest): AuthTokenPayload | null {
   return verifyAuthToken(token);
 }
 
-export function setAuthCookie(reply: FastifyReply, token: string): void {
+export function setAuthCookie(
+  reply: FastifyReply,
+  token: string,
+  persistent = true,
+): void {
   const isProd = process.env.NODE_ENV === 'production';
   reply.setCookie(AUTH_COOKIE_NAME, token, {
     httpOnly: true,
     path: '/',
     sameSite: isProd ? 'none' : 'lax',
     secure: isProd,
-    maxAge: 7 * 24 * 60 * 60,
+    ...(persistent ? { maxAge: 7 * 24 * 60 * 60 } : {}),
   });
 }
 

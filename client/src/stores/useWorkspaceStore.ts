@@ -21,6 +21,7 @@ import {
   type LocalCollabUser,
 } from '@/utils/collabIdentity';
 import { getFilePath, getLanguageMeta } from '@/utils/languageMeta';
+import { apiFetch } from '@/utils/apiClient';
 
 export type ActivityTab = 'explorer' | 'search' | 'collaborators' | 'ai';
 export type BottomTab = 'output' | 'terminal' | 'history';
@@ -107,14 +108,17 @@ interface WorkspaceState {
   closeTab: (fileId: string) => void;
   updateFileContent: (fileId: string, content: string) => void;
   createNode: (name: string, type: FileNodeType, parentId: string | null) => void;
+  renameNode: (nodeId: string, newName: string) => void;
   deleteNode: (nodeId: string) => void;
+  flashSaved: () => void;
   setCursorPosition: (pos: CursorPosition) => void;
   toggleLiveCursors: () => void;
   setBottomTab: (tab: BottomTab) => void;
   setBottomHeight: (height: number) => void;
   toggleBottomCollapsed: () => void;
   setActiveExecutionId: (id: string) => void;
-  runActiveFile: (stdin?: string) => void;
+  loadExecutions: (projectId: string) => Promise<void>;
+  runActiveFile: (stdin?: string) => Promise<void>;
   setShareModalOpen: (open: boolean) => void;
   setQuickOpenVisible: (open: boolean) => void;
   inviteCollaborator: (email: string, role: CollaboratorRole) => void;
@@ -133,6 +137,35 @@ function collectDescendantIds(rootId: string, files: FileNode[]): Set<string> {
     }
   }
   return ids;
+}
+
+function executionStorageKey(projectId: string): string {
+  return `devsync:executions:${projectId}`;
+}
+
+function readCachedExecutions(projectId: string): ExecutionRecord[] {
+  try {
+    const raw = window.localStorage.getItem(executionStorageKey(projectId));
+    if (!raw) return INITIAL_EXECUTIONS;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as ExecutionRecord[]) : INITIAL_EXECUTIONS;
+  } catch {
+    return INITIAL_EXECUTIONS;
+  }
+}
+
+function writeCachedExecutions(
+  projectId: string,
+  executions: ExecutionRecord[],
+): void {
+  try {
+    window.localStorage.setItem(
+      executionStorageKey(projectId),
+      JSON.stringify(executions.slice(0, 50)),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 const storedUser = getStoredLocalUser();
@@ -167,7 +200,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   bottomTab: 'output',
   bottomHeight: 220,
   bottomCollapsed: true,
-  executions: INITIAL_EXECUTIONS,
+  executions: readCachedExecutions(INITIAL_PROJECT.id),
   activeExecutionId: null,
   isRunning: false,
   shareModalOpen: false,
@@ -198,6 +231,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       diagnosticCount: 0,
       firstErrorLine: null,
       removalNotice: null,
+      executions: readCachedExecutions(cleanId),
+      activeExecutionId: null,
     });
   },
 
@@ -421,6 +456,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }));
   },
 
+  renameNode: (nodeId, rawNewName) => {
+    const clean = rawNewName.trim();
+    const { role, files, yjsBridge } = get();
+    if (!clean || role === 'viewer') return;
+    const target = files.find((f) => f.id === nodeId);
+    if (!target || target.name === clean) return;
+
+    const meta = target.type === 'file' ? getLanguageMeta(clean) : null;
+    const updated: FileNode = {
+      ...target,
+      name: clean,
+      language: meta ? meta.supportedLanguage : target.language,
+      updatedAt: new Date().toISOString(),
+    };
+
+    yjsBridge?.upsertFile(updated);
+    set((state) => ({
+      files: state.files.map((f) => (f.id === nodeId ? updated : f)),
+    }));
+  },
+
+  flashSaved: () => {
+    set({ saveStatus: 'saving' });
+    window.setTimeout(() => {
+      set({ saveStatus: 'saved' });
+    }, 200);
+  },
+
   deleteNode: (nodeId) => {
     if (get().role === 'viewer') return;
     const removed = collectDescendantIds(nodeId, get().files);
@@ -459,7 +522,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setActiveExecutionId: (activeExecutionId) =>
     set({ activeExecutionId, bottomTab: 'output', bottomCollapsed: false }),
 
-  runActiveFile: (stdin = '') => {
+  loadExecutions: async (targetProjectId) => {
+    const cleanId = targetProjectId.trim();
+    if (!cleanId) return;
+    const cached = readCachedExecutions(cleanId);
+    if (get().projectId === cleanId && cached.length > 0 && get().executions.length === 0) {
+      set({ executions: cached });
+    }
+    try {
+      const res = await apiFetch<{ executions: ExecutionRecord[] }>(
+        `/api/executions?projectId=${encodeURIComponent(cleanId)}&limit=50`,
+      );
+      if (get().projectId !== cleanId) return;
+      if (Array.isArray(res.executions) && res.executions.length > 0) {
+        writeCachedExecutions(cleanId, res.executions);
+        set({
+          executions: res.executions,
+          activeExecutionId: get().activeExecutionId ?? res.executions[0]?.id ?? null,
+        });
+      }
+    } catch {
+      // Keep cached execution history when backend is unavailable
+    }
+  },
+
+  runActiveFile: async (stdin = '') => {
     const {
       activeFileId,
       files,
@@ -467,19 +554,45 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       projectId,
       role,
       localUser,
+      isRunning,
     } = get();
-    if (!activeFileId || role === 'viewer') return;
+    if (!activeFileId || role === 'viewer' || isRunning) return;
     const file = files.find((f) => f.id === activeFileId);
     if (!file) return;
 
     const meta = getLanguageMeta(file.name);
     const filePath = getFilePath(file.id, files);
     const source = fileContents[file.id] ?? '';
-    const lineCount = source.split('\n').length;
+    const startedAt = Date.now();
 
     set({ isRunning: true, bottomTab: 'output', bottomCollapsed: false });
 
-    window.setTimeout(() => {
+    try {
+      const res = await apiFetch<{ execution: ExecutionRecord }>('/api/execute', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId,
+          userId: localUser.userId,
+          userName: localUser.name,
+          filePath,
+          language: meta.supportedLanguage,
+          sourceCode: source,
+          stdin,
+        }),
+      });
+
+      set((state) => {
+        const nextExecutions = [res.execution, ...state.executions].slice(0, 50);
+        writeCachedExecutions(projectId, nextExecutions);
+        return {
+          isRunning: false,
+          executions: nextExecutions,
+          activeExecutionId: res.execution.id,
+        };
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Code execution failed.';
       const record: ExecutionRecord = {
         id: `exec-${Date.now()}`,
         projectId,
@@ -487,23 +600,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         userName: localUser.name,
         language: meta.supportedLanguage,
         command: filePath,
-        stdout: [
-          `Running ${filePath} via ${meta.runtimeLabel} (Stage 1 local runner)...`,
-          `Loaded ${lineCount} lines${stdin ? ` with stdin (${stdin.length} chars)` : ''}.`,
-          `Process exited with code 0.`,
-        ].join('\n'),
-        stderr: '',
-        exitCode: 0,
-        durationMs: Math.floor(25 + Math.random() * 60),
+        stdout: '',
+        stderr: message,
+        exitCode: 1,
+        durationMs: Date.now() - startedAt,
         createdAt: new Date().toISOString(),
       };
 
-      set((state) => ({
-        isRunning: false,
-        executions: [record, ...state.executions],
-        activeExecutionId: record.id,
-      }));
-    }, 300);
+      set((state) => {
+        const nextExecutions = [record, ...state.executions].slice(0, 50);
+        writeCachedExecutions(projectId, nextExecutions);
+        return {
+          isRunning: false,
+          executions: nextExecutions,
+          activeExecutionId: record.id,
+        };
+      });
+    }
   },
 
   setShareModalOpen: (shareModalOpen) => set({ shareModalOpen }),
@@ -530,5 +643,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set((state) => ({
       collaborators: [...state.collaborators, collaborator],
     }));
+
+    const projectId = get().projectId;
+    void apiFetch(`/api/projects/${encodeURIComponent(projectId)}/invites`, {
+      method: 'POST',
+      body: JSON.stringify({ email: clean, role }),
+    }).catch(() => {
+      // Keep local collaborator update when unauthenticated or offline
+    });
   },
 }));

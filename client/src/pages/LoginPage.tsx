@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { apiFetch, saveAuthSession } from '@/utils/apiClient';
+import { apiFetch, getApiBaseUrl, saveAuthSession } from '@/utils/apiClient';
 
 interface NetworkNode {
   x: number;
@@ -31,8 +31,27 @@ export function LoginPage() {
 
   useEffect(() => {
     setIsRegisterMode(location.hash === '#register');
+    const searchParams = new URLSearchParams(location.search);
+    const oauthError = searchParams.get('oauthError');
+    if (oauthError) {
+      setErrorMessage(oauthError);
+      return;
+    }
+
+    if (location.hash.includes('oauthToken=')) {
+      const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+      const oauthToken = hashParams.get('oauthToken');
+      const oauthEmail = hashParams.get('email') || '';
+      const persistent = hashParams.get('keepSignedIn') !== '0';
+      if (oauthToken) {
+        saveAuthSession(oauthEmail, oauthToken, persistent);
+        navigate('/dashboard', { replace: true });
+        return;
+      }
+    }
+
     setErrorMessage(null);
-  }, [location.hash]);
+  }, [location.hash, location.search, navigate]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -133,9 +152,22 @@ export function LoginPage() {
     };
   }, []);
 
-  const completeLogin = (userEmail: string, token?: string) => {
-    saveAuthSession(userEmail, token);
+  const completeLogin = (
+    userEmail: string,
+    token?: string,
+    persistent = keepSignedIn,
+  ) => {
+    saveAuthSession(userEmail, token, persistent);
     navigate('/dashboard');
+  };
+
+  const handleGithubAuth = () => {
+    const base = getApiBaseUrl();
+    const params = new URLSearchParams({
+      origin: window.location.origin,
+      keepSignedIn: keepSignedIn ? 'true' : 'false',
+    });
+    window.location.assign(`${base}/api/auth/github?${params.toString()}`);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -162,9 +194,9 @@ export function LoginPage() {
         token: string;
       }>(endpoint, {
         method: 'POST',
-        body: JSON.stringify({ email: cleanEmail, password }),
+        body: JSON.stringify({ email: cleanEmail, password, keepSignedIn }),
       });
-      completeLogin(res.user.email, res.token);
+      completeLogin(res.user.email, res.token, keepSignedIn);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Authentication failed.',
@@ -395,7 +427,7 @@ export function LoginPage() {
           <div className="flex flex-col gap-gutter-sm">
             <button
               type="button"
-              onClick={() => completeLogin(email.trim() || 'alex.chen@gmail.com')}
+              onClick={handleGithubAuth}
               className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-[8px] bg-surface-container-lowest text-on-surface border border-outline-variant font-stitch-label text-[14px] leading-[20px] font-semibold hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-150 ease-out cursor-pointer"
             >
               <span
