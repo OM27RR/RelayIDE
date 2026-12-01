@@ -31,8 +31,8 @@ for (const file of tsFiles) {
     fileName: file,
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      module: ts.ModuleKind.ES2022,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
       esModuleInterop: true,
       resolveJsonModule: true,
       verbatimModuleSyntax: false,
