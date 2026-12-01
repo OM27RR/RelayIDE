@@ -3,7 +3,7 @@ services:
     name: devsync-backend
     runtime: node
     plan: free
-    buildCommand: npm install --workspace=@devsync/shared --workspace=@devsync/server && NODE_OPTIONS="--max-old-space-size=384" npm --workspace=@devsync/server run build
+    buildCommand: npm install --workspace=@devsync/shared --workspace=@devsync/server && npm --workspace=@devsync/server run build
     startCommand: npm --workspace=@devsync/server run start
     healthCheckPath: /api/health
     envVars:
