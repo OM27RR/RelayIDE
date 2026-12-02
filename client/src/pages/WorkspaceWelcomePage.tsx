@@ -10,7 +10,7 @@ import {
 
 type ModalMode = 'project' | 'file' | 'folder';
 
-interface RecentProjectItem {
+interface ProjectListItem {
   id: string;
   name: string;
   devsLabel?: string;
@@ -20,30 +20,26 @@ interface RecentProjectItem {
   targetProjectId: string;
 }
 
-const DEFAULT_RECENT_PROJECTS: RecentProjectItem[] = [
-  {
-    id: 'payments-gateway',
-    name: 'payments-gateway',
-    devsLabel: '3 devs',
-    icon: 'folder',
-    isPrimaryIcon: true,
-    targetProjectId: 'payments-gateway',
-  },
-  {
-    id: 'realtime-sync-engine',
-    name: 'realtime-sync-engine',
-    devsLabel: '2 devs',
-    icon: 'folder',
-    targetProjectId: 'realtime-sync-engine',
-  },
-  {
-    id: 'auth-service-argon2',
-    name: 'auth-service-argon2',
-    devsLabel: '4 devs',
-    icon: 'folder',
-    targetProjectId: 'auth-service-argon2',
-  },
-];
+const LOCAL_PROJECTS_KEY = 'devsync:local-projects';
+
+function readLocalProjects(): ProjectListItem[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_PROJECTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as ProjectListItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalProjects(items: ProjectListItem[]): void {
+  try {
+    window.localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const MODAL_CONFIG: Record<
   ModalMode,
@@ -86,9 +82,10 @@ export function WorkspaceWelcomePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('project');
   const [modalInput, setModalInput] = useState('');
-  const [recentProjects, setRecentProjects] = useState<RecentProjectItem[]>(
-    DEFAULT_RECENT_PROJECTS,
+  const [projects, setProjects] = useState<ProjectListItem[]>(() =>
+    readLocalProjects(),
   );
+  const [loadingProjects, setLoadingProjects] = useState(true);
   const [userEmail, setUserEmail] = useState<string>(
     () => getStoredAuthEmail() || 'alex.chen@gmail.com',
   );
@@ -112,8 +109,8 @@ export function WorkspaceWelcomePage() {
             collaboratorsCount?: number;
           }>;
         }>('/api/projects');
-        if (!cancelled && res.projects?.length > 0) {
-          const dbItems: RecentProjectItem[] = res.projects.map((p, idx) => ({
+        if (!cancelled && Array.isArray(res.projects)) {
+          const dbItems: ProjectListItem[] = res.projects.map((p, idx) => ({
             id: p.id,
             name: p.name,
             devsLabel: `${p.collaboratorsCount ?? 1} ${(p.collaboratorsCount ?? 1) === 1 ? 'dev' : 'devs'}`,
@@ -121,10 +118,13 @@ export function WorkspaceWelcomePage() {
             isPrimaryIcon: idx === 0,
             targetProjectId: p.slug,
           }));
-          setRecentProjects(dbItems);
+          setProjects(dbItems);
+          writeLocalProjects(dbItems);
         }
       } catch {
-        // Keep default fallback list when browsing without backend session
+        // Keep local fallback projects when browsing without backend session
+      } finally {
+        if (!cancelled) setLoadingProjects(false);
       }
     })();
     return () => {
@@ -172,7 +172,7 @@ export function WorkspaceWelcomePage() {
       }
     }
 
-    const newItem: RecentProjectItem = {
+    const newItem: ProjectListItem = {
       id: `${modalMode}-${Date.now()}`,
       name: val,
       isNew: true,
@@ -181,7 +181,13 @@ export function WorkspaceWelcomePage() {
       targetProjectId: targetId,
     };
 
-    setRecentProjects((prev) => [newItem, ...prev]);
+    setProjects((prev) => {
+      const next = [newItem, ...prev];
+      if (modalMode === 'project') {
+        writeLocalProjects(next);
+      }
+      return next;
+    });
     setModalOpen(false);
   };
 
@@ -266,119 +272,74 @@ export function WorkspaceWelcomePage() {
         {/* Main IDE Shell: Explorer Sidebar + Welcome Canvas */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12">
           {/* Explorer Sidebar */}
-          <aside className="lg:col-span-3 min-h-[calc(100vh-3.5rem)] border-r border-outline-variant bg-surface-container-low p-gutter-md flex flex-col justify-between gap-gutter-lg">
+          <aside className="lg:col-span-3 min-h-[calc(100vh-3.5rem)] border-r border-outline-variant bg-surface-container-low p-gutter-md flex flex-col gap-gutter-lg">
             <div className="flex flex-col gap-gutter-lg">
               {/* Explorer Header */}
               <div className="flex items-center justify-between">
                 <span className="font-stitch-label text-[12px] leading-[16px] font-semibold text-on-surface-variant uppercase tracking-wider">
                   Explorer
                 </span>
-                <div className="flex items-center gap-gutter-xs">
-                  <button
-                    type="button"
-                    onClick={() => openModal('file')}
-                    aria-label="New file"
-                    title="New file"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-[8px] bg-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-150 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">
-                      note_add
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openModal('folder')}
-                    aria-label="New folder"
-                    title="New folder"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-[8px] bg-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-150 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">
-                      create_new_folder
-                    </span>
-                  </button>
-                </div>
               </div>
 
-              {/* Active Project Empty Tree */}
-              <div className="rounded-[8px] bg-surface-container-lowest border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
-                <p className="font-stitch-body text-[13px] leading-[19px] text-on-surface-variant text-pretty">
-                  No project is currently open. Create a project or add files to
-                  begin.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => openModal('project')}
-                  className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-[8px] bg-primary text-on-primary font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold hover:opacity-90 focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-150 cursor-pointer"
-                >
-                  <span
-                    className="material-symbols-outlined text-[16px]"
-                    aria-hidden="true"
-                  >
-                    add
-                  </span>
-                  <span>New project</span>
-                </button>
-              </div>
-
-              {/* Recent Projects */}
+              {/* All Projects */}
               <div className="flex flex-col gap-gutter-sm">
                 <span className="font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold text-on-surface-variant">
-                  Recent projects
+                  All projects
                 </span>
-                <ul
-                  id="recent-projects-list"
-                  className="flex flex-col gap-gutter-xs"
-                >
-                  {recentProjects.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigate(`/workspace/${item.targetProjectId}`)
-                        }
-                        className={`w-full text-left px-2.5 py-2 rounded-[8px] ${
-                          item.isNew ? 'bg-primary-container/40' : ''
-                        } hover:bg-surface-container flex items-center justify-between gap-gutter-sm transition-colors duration-150 cursor-pointer`}
-                      >
-                        <div className="flex items-center gap-gutter-sm min-w-0">
-                          <span
-                            className={`material-symbols-outlined text-[18px] ${
-                              item.isPrimaryIcon
-                                ? 'text-primary'
-                                : 'text-secondary'
-                            } shrink-0`}
-                            aria-hidden="true"
-                          >
-                            {item.icon || 'folder'}
-                          </span>
-                          <span className="font-stitch-mono text-[13px] leading-[20px] font-medium text-on-surface truncate">
-                            {item.name}
-                          </span>
-                        </div>
-                        {item.isNew ? (
-                          <span className="font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold text-primary shrink-0">
-                            New
-                          </span>
-                        ) : (
-                          <span className="font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold text-on-surface-variant tabular-nums shrink-0">
-                            {item.devsLabel}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                {loadingProjects && projects.length === 0 ? (
+                  <p className="font-stitch-body text-[13px] leading-[19px] text-on-surface-variant px-2.5 py-2">
+                    Loading projects...
+                  </p>
+                ) : projects.length === 0 ? (
+                  <p className="font-stitch-body text-[13px] leading-[19px] text-on-surface-variant px-2.5 py-2">
+                    No projects yet. Create one to get started.
+                  </p>
+                ) : (
+                  <ul
+                    id="recent-projects-list"
+                    className="flex flex-col gap-gutter-xs"
+                  >
+                    {projects.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/workspace/${item.targetProjectId}`)
+                          }
+                          className={`w-full text-left px-2.5 py-2 rounded-[8px] ${
+                            item.isNew ? 'bg-primary-container/40' : ''
+                          } hover:bg-surface-container flex items-center justify-between gap-gutter-sm transition-colors duration-150 cursor-pointer`}
+                        >
+                          <div className="flex items-center gap-gutter-sm min-w-0">
+                            <span
+                              className={`material-symbols-outlined text-[18px] ${
+                                item.isPrimaryIcon
+                                  ? 'text-primary'
+                                  : 'text-secondary'
+                              } shrink-0`}
+                              aria-hidden="true"
+                            >
+                              {item.icon || 'folder'}
+                            </span>
+                            <span className="font-stitch-mono text-[13px] leading-[20px] font-medium text-on-surface truncate">
+                              {item.name}
+                            </span>
+                          </div>
+                          {item.isNew ? (
+                            <span className="font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold text-primary shrink-0">
+                              New
+                            </span>
+                          ) : (
+                            <span className="font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold text-on-surface-variant tabular-nums shrink-0">
+                              {item.devsLabel}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-            </div>
-
-            {/* Sidebar Footer */}
-            <div className="pt-gutter-md border-t border-outline-variant flex items-center justify-between text-on-surface-variant">
-              <span className="font-stitch-mono text-[11px] leading-[16px] font-medium">
-                Sync: Ready
-              </span>
-              <span className="font-stitch-mono text-[11px] leading-[16px] font-medium tabular-nums">
-                v1.0
-              </span>
             </div>
           </aside>
 

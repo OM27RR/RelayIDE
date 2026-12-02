@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import argon2 from 'argon2';
 import { z } from 'zod';
@@ -9,9 +8,9 @@ import {
   getRequestUser,
   setAuthCookie,
   signAuthToken,
+  signOAuthState,
+  verifyOAuthState,
 } from '../utils/auth.js';
-
-const GITHUB_STATE_COOKIE = 'devsync_github_oauth';
 
 interface GitHubUserResponse {
   id: number;
@@ -24,6 +23,13 @@ interface GitHubEmailResponse {
   email: string;
   primary: boolean;
   verified: boolean;
+}
+
+interface GoogleUserInfoResponse {
+  sub: string;
+  email?: string;
+  email_verified?: boolean;
+  name?: string;
 }
 
 function getDefaultClientOrigin(): string {
@@ -75,8 +81,14 @@ function resolveClientOrigin(req: FastifyRequest, candidate?: string): string {
   return getDefaultClientOrigin();
 }
 
-function resolveGithubCallbackUrl(req: FastifyRequest): string {
-  const configured = process.env.GITHUB_CALLBACK_URL?.trim();
+function resolveOAuthCallbackUrl(
+  req: FastifyRequest,
+  provider: 'github' | 'google',
+): string {
+  const configured =
+    provider === 'github'
+      ? process.env.GITHUB_CALLBACK_URL?.trim()
+      : process.env.GOOGLE_CALLBACK_URL?.trim();
   if (configured) return configured;
   const protoHeader = req.headers['x-forwarded-proto'];
   const proto =
@@ -88,7 +100,7 @@ function resolveGithubCallbackUrl(req: FastifyRequest): string {
     typeof hostHeader === 'string' && hostHeader
       ? hostHeader.split(',')[0].trim()
       : `localhost:${process.env.PORT || 4000}`;
-  return `${proto}://${host}/api/auth/github/callback`;
+  return `${proto}://${host}/api/auth/${provider}/callback`;
 }
 
 const AVATAR_COLORS = [
@@ -349,21 +361,12 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       return reply.redirect(`${returnOrigin}/login?oauthError=${msg}`);
     }
 
-    const state = crypto.randomBytes(24).toString('hex');
-    const callbackUrl = resolveGithubCallbackUrl(req);
-    const isProd = process.env.NODE_ENV === 'production';
-
-    reply.setCookie(
-      GITHUB_STATE_COOKIE,
-      JSON.stringify({ state, returnOrigin, keepSignedIn }),
-      {
-        httpOnly: true,
-        path: '/',
-        sameSite: 'lax',
-        secure: isProd,
-        maxAge: 10 * 60,
-      },
-    );
+    const state = signOAuthState({
+      returnOrigin,
+      keepSignedIn,
+      provider: 'github',
+    });
+    const callbackUrl = resolveOAuthCallbackUrl(req, 'github');
 
     const authUrl = new URL('https://github.com/login/oauth/authorize');
     authUrl.searchParams.set('client_id', clientId);
@@ -382,30 +385,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       error_description?: string;
     };
 
-    let storedState: {
-      state?: string;
-      returnOrigin?: string;
-      keepSignedIn?: boolean;
-    } = {};
-    const rawCookie = req.cookies?.[GITHUB_STATE_COOKIE];
-    if (rawCookie) {
-      try {
-        storedState = JSON.parse(rawCookie) as typeof storedState;
-      } catch {
-        storedState = {};
-      }
-    }
-
-    const returnOrigin = resolveClientOrigin(req, storedState.returnOrigin);
-    const keepSignedIn = storedState.keepSignedIn ?? true;
-    const isProd = process.env.NODE_ENV === 'production';
-
-    reply.clearCookie(GITHUB_STATE_COOKIE, {
-      httpOnly: true,
-      path: '/',
-      sameSite: 'lax',
-      secure: isProd,
-    });
+    const parsedState = query.state ? verifyOAuthState(query.state) : null;
+    const returnOrigin = resolveClientOrigin(req, parsedState?.returnOrigin);
+    const keepSignedIn = parsedState?.keepSignedIn ?? true;
 
     const redirectError = (message: string) =>
       reply.redirect(
@@ -418,7 +400,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
-    if (!query.code || !query.state || query.state !== storedState.state) {
+    if (!query.code || !parsedState || parsedState.provider !== 'github') {
       return redirectError('Invalid or expired GitHub OAuth state. Please try again.');
     }
 
@@ -433,7 +415,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
 
     try {
-      const callbackUrl = resolveGithubCallbackUrl(req);
+      const callbackUrl = resolveOAuthCallbackUrl(req, 'github');
       const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
         method: 'POST',
         headers: {
@@ -532,6 +514,153 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     } catch (err) {
       req.log.error(err, 'GitHub OAuth callback failed');
       return redirectError('GitHub authentication failed. Please try again.');
+    }
+  });
+
+  app.get('/api/auth/google', async (req, reply) => {
+    const query = req.query as { origin?: string; keepSignedIn?: string };
+    const returnOrigin = resolveClientOrigin(req, query?.origin);
+    const keepSignedIn = query?.keepSignedIn !== 'false';
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+
+    if (!clientId || !clientSecret) {
+      const msg = encodeURIComponent(
+        'Google OAuth is not configured on the server (missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET).',
+      );
+      return reply.redirect(`${returnOrigin}/login?oauthError=${msg}`);
+    }
+
+    const state = signOAuthState({
+      returnOrigin,
+      keepSignedIn,
+      provider: 'google',
+    });
+    const callbackUrl = resolveOAuthCallbackUrl(req, 'google');
+
+    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authUrl.searchParams.set('client_id', clientId);
+    authUrl.searchParams.set('redirect_uri', callbackUrl);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('scope', 'openid email profile');
+    authUrl.searchParams.set('state', state);
+    authUrl.searchParams.set('prompt', 'select_account');
+
+    return reply.redirect(authUrl.toString());
+  });
+
+  app.get('/api/auth/google/callback', async (req, reply) => {
+    const query = req.query as {
+      code?: string;
+      state?: string;
+      error?: string;
+    };
+
+    const parsedState = query.state ? verifyOAuthState(query.state) : null;
+    const returnOrigin = resolveClientOrigin(req, parsedState?.returnOrigin);
+    const keepSignedIn = parsedState?.keepSignedIn ?? true;
+
+    const redirectError = (message: string) =>
+      reply.redirect(
+        `${returnOrigin}/login?oauthError=${encodeURIComponent(message)}`,
+      );
+
+    if (query.error) {
+      return redirectError('Google authentication was cancelled.');
+    }
+
+    if (!query.code || !parsedState || parsedState.provider !== 'google') {
+      return redirectError('Invalid or expired Google OAuth state. Please try again.');
+    }
+
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+    if (!clientId || !clientSecret) {
+      return redirectError('Google OAuth is not configured on the server.');
+    }
+
+    if (!isDatabaseConnected()) {
+      return redirectError('Database is not connected yet. Please try again.');
+    }
+
+    try {
+      const callbackUrl = resolveOAuthCallbackUrl(req, 'google');
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          code: query.code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: callbackUrl,
+          grant_type: 'authorization_code',
+        }).toString(),
+      });
+
+      const tokenJson = (await tokenRes.json()) as {
+        access_token?: string;
+        error_description?: string;
+        error?: string;
+      };
+
+      if (!tokenRes.ok || !tokenJson.access_token) {
+        return redirectError(
+          tokenJson.error_description || 'Failed to exchange Google authorization code.',
+        );
+      }
+
+      const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: {
+          Authorization: `Bearer ${tokenJson.access_token}`,
+        },
+      });
+      if (!userRes.ok) {
+        return redirectError('Failed to fetch Google user profile.');
+      }
+
+      const gUser = (await userRes.json()) as GoogleUserInfoResponse;
+      const email = gUser.email?.trim().toLowerCase();
+      if (!email || !gUser.sub) {
+        return redirectError('Google account did not provide an email address.');
+      }
+
+      const displayName = gUser.name?.trim() || deriveNameFromEmail(email);
+
+      let user = await UserModel.findOne({ googleId: gUser.sub });
+      if (!user) {
+        user = await UserModel.findOne({ email });
+        if (user) {
+          user.googleId = gUser.sub;
+          if (!user.name) user.name = displayName;
+          await user.save();
+        } else {
+          user = await UserModel.create({
+            name: displayName,
+            email,
+            googleId: gUser.sub,
+            avatarColor: pickColor(email),
+          });
+        }
+      }
+
+      const token = signAuthToken({
+        userId: user._id.toString(),
+        email: user.email,
+        name: user.name,
+      });
+      setAuthCookie(reply, token, keepSignedIn);
+
+      const hashParams = new URLSearchParams({
+        oauthToken: token,
+        email: user.email,
+        keepSignedIn: keepSignedIn ? '1' : '0',
+      });
+      return reply.redirect(`${returnOrigin}/login#${hashParams.toString()}`);
+    } catch (err) {
+      req.log.error(err, 'Google OAuth callback failed');
+      return redirectError('Google authentication failed. Please try again.');
     }
   });
 }

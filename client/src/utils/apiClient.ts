@@ -34,11 +34,17 @@ export function getStoredAuthEmail(): string | null {
 export function saveAuthSession(
   email: string,
   token?: string,
-  persistent = true,
+  persistent?: boolean,
 ): void {
   try {
-    const target = persistent ? window.localStorage : window.sessionStorage;
-    const other = persistent ? window.sessionStorage : window.localStorage;
+    const hasSessionToken = Boolean(
+      window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY) ||
+        window.sessionStorage.getItem(AUTH_EMAIL_STORAGE_KEY),
+    );
+    const usePersistent =
+      persistent !== undefined ? persistent : !hasSessionToken;
+    const target = usePersistent ? window.localStorage : window.sessionStorage;
+    const other = usePersistent ? window.sessionStorage : window.localStorage;
     target.setItem(AUTH_EMAIL_STORAGE_KEY, email);
     other.removeItem(AUTH_EMAIL_STORAGE_KEY);
     if (token) {

@@ -161,13 +161,16 @@ export function LoginPage() {
     navigate('/dashboard');
   };
 
-  const handleGithubAuth = () => {
+  const handleOAuth = (provider: 'github' | 'google') => {
+    if (submitting) return;
+    setErrorMessage(null);
+    setSubmitting(true);
     const base = getApiBaseUrl();
     const params = new URLSearchParams({
       origin: window.location.origin,
       keepSignedIn: keepSignedIn ? 'true' : 'false',
     });
-    window.location.assign(`${base}/api/auth/github?${params.toString()}`);
+    window.location.assign(`${base}/api/auth/${provider}?${params.toString()}`);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -427,8 +430,9 @@ export function LoginPage() {
           <div className="flex flex-col gap-gutter-sm">
             <button
               type="button"
-              onClick={handleGithubAuth}
-              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-[8px] bg-surface-container-lowest text-on-surface border border-outline-variant font-stitch-label text-[14px] leading-[20px] font-semibold hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-150 ease-out cursor-pointer"
+              disabled={submitting}
+              onClick={() => handleOAuth('github')}
+              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-[8px] bg-surface-container-lowest text-on-surface border border-outline-variant font-stitch-label text-[14px] leading-[20px] font-semibold hover:bg-surface-container-low disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-150 ease-out cursor-pointer"
             >
               <span
                 className="material-symbols-outlined text-[18px]"
@@ -441,8 +445,9 @@ export function LoginPage() {
 
             <button
               type="button"
-              onClick={() => completeLogin(email.trim() || 'alex.chen@gmail.com')}
-              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-[8px] bg-surface-container-lowest text-on-surface border border-outline-variant font-stitch-label text-[14px] leading-[20px] font-semibold hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-150 ease-out cursor-pointer"
+              disabled={submitting}
+              onClick={() => handleOAuth('google')}
+              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-[8px] bg-surface-container-lowest text-on-surface border border-outline-variant font-stitch-label text-[14px] leading-[20px] font-semibold hover:bg-surface-container-low disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-150 ease-out cursor-pointer"
             >
               <span
                 className="material-symbols-outlined text-[18px]"
@@ -497,15 +502,6 @@ export function LoginPage() {
                 >
                   Password
                 </label>
-                {!isRegisterMode && (
-                  <a
-                    href="#forgot-password"
-                    onClick={(e) => e.preventDefault()}
-                    className="font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold text-secondary hover:text-on-surface hover:underline"
-                  >
-                    Forgot password?
-                  </a>
-                )}
               </div>
               <div className="relative flex items-center">
                 <input
@@ -566,7 +562,8 @@ export function LoginPage() {
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-[8px] bg-primary text-on-primary font-stitch-label text-[14px] leading-[20px] font-semibold hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-[0.99] transition-colors duration-150 ease-out mt-1 cursor-pointer"
+              disabled={submitting}
+              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-[8px] bg-primary text-on-primary font-stitch-label text-[14px] leading-[20px] font-semibold hover:opacity-90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-[0.99] transition-colors duration-150 ease-out mt-1 cursor-pointer"
             >
               <span>
                 {isRegisterMode ? 'Create DevSync account' : 'Sign in to DevSync'}
@@ -578,26 +575,6 @@ export function LoginPage() {
                 arrow_forward
               </span>
             </button>
-
-            <p className="font-stitch-body text-[13px] leading-[19px] text-outline text-pretty">
-              By continuing, you agree to our{' '}
-              <a
-                href="#terms"
-                onClick={(e) => e.preventDefault()}
-                className="text-on-surface-variant hover:text-on-surface underline"
-              >
-                Terms of Service
-              </a>{' '}
-              and{' '}
-              <a
-                href="#privacy"
-                onClick={(e) => e.preventDefault()}
-                className="text-on-surface-variant hover:text-on-surface underline"
-              >
-                Privacy Policy
-              </a>
-              .
-            </p>
           </form>
         </main>
 
@@ -605,20 +582,6 @@ export function LoginPage() {
         <footer className="flex items-center justify-between gap-gutter-md text-outline font-stitch-body text-[13px] leading-[19px]">
           <span>© 2026 DevSync</span>
           <div className="flex items-center gap-gutter-md">
-            <a
-              href="#privacy"
-              onClick={(e) => e.preventDefault()}
-              className="hover:text-on-surface transition-colors duration-150"
-            >
-              Privacy
-            </a>
-            <a
-              href="#terms"
-              onClick={(e) => e.preventDefault()}
-              className="hover:text-on-surface transition-colors duration-150"
-            >
-              Terms
-            </a>
             <a
               href="#help"
               onClick={(e) => e.preventDefault()}

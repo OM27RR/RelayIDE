@@ -22,6 +22,35 @@ export function signAuthToken(payload: AuthTokenPayload): string {
   return jwt.sign(payload, getJwtSecret(), { expiresIn });
 }
 
+export interface OAuthStatePayload {
+  returnOrigin: string;
+  keepSignedIn: boolean;
+  provider: 'github' | 'google';
+}
+
+export function signOAuthState(payload: OAuthStatePayload): string {
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: '10m' });
+}
+
+export function verifyOAuthState(token: string): OAuthStatePayload | null {
+  try {
+    const decoded = jwt.verify(token, getJwtSecret()) as Partial<OAuthStatePayload>;
+    if (
+      decoded.returnOrigin &&
+      (decoded.provider === 'github' || decoded.provider === 'google')
+    ) {
+      return {
+        returnOrigin: decoded.returnOrigin,
+        keepSignedIn: decoded.keepSignedIn !== false,
+        provider: decoded.provider,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function verifyAuthToken(token: string): AuthTokenPayload | null {
   try {
     const decoded = jwt.verify(token, getJwtSecret()) as Partial<AuthTokenPayload>;
