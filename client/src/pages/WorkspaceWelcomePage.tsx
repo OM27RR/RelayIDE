@@ -232,17 +232,6 @@ export function WorkspaceWelcomePage() {
           </div>
 
           <div className="flex items-center gap-gutter-md">
-            <span
-              role="status"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold"
-            >
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-success"
-                aria-hidden="true"
-              />
-              <span>JWT Session Active</span>
-            </span>
-
             <div className="flex items-center gap-gutter-sm px-2.5 py-1 rounded-[8px] bg-surface-container-low border border-outline-variant">
               <span
                 className="w-2 h-2 rounded-full bg-success"
@@ -478,25 +467,6 @@ export function WorkspaceWelcomePage() {
                   </span>
                 </div>
               </div>
-            </section>
-
-            {/* Quick Keyboard Reference */}
-            <section className="rounded-[12px] bg-surface-container-low border border-outline-variant px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
-              <div className="flex items-center gap-gutter-sm">
-                <span
-                  className="material-symbols-outlined text-[18px] text-primary"
-                  aria-hidden="true"
-                >
-                  group_add
-                </span>
-                <span className="font-stitch-body text-[14px] leading-[21px] text-on-surface">
-                  Collaborators can join any project using their registered
-                  Gmail ID.
-                </span>
-              </div>
-              <span className="font-stitch-mono text-[11px] leading-[16px] font-medium text-on-surface-variant">
-                Command Palette: Ctrl+K
-              </span>
             </section>
           </main>
         </div>
