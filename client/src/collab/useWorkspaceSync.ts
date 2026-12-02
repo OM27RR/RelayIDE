@@ -35,13 +35,14 @@ export function useWorkspaceSync(): void {
     };
 
     const syncPeersToStore = () => {
-      const peers: OnlinePeer[] = [];
+      const byUserId = new Map<string, OnlinePeer>();
       provider.awareness.getStates().forEach((state, clientId) => {
         const user = (state as { user?: Partial<OnlinePeer> }).user;
         if (!user?.name) return;
-        peers.push({
+        const userId = user.userId || `client-${clientId}`;
+        const candidate: OnlinePeer = {
           clientId,
-          userId: user.userId || `client-${clientId}`,
+          userId,
           name: user.name,
           color: user.color || '#6366F1',
           role: user.role || 'editor',
@@ -49,10 +50,24 @@ export function useWorkspaceSync(): void {
           lineNumber: user.lineNumber,
           column: user.column,
           typingStatus: user.typingStatus === 'typing' ? 'typing' : 'idle',
-        });
+        };
+        const existing = byUserId.get(userId);
+        if (
+          !existing ||
+          clientId === ydoc.clientID ||
+          (existing.clientId !== ydoc.clientID &&
+            (candidate.typingStatus === 'typing' || clientId > existing.clientId))
+        ) {
+          byUserId.set(userId, candidate);
+        }
       });
-      useWorkspaceStore.getState().setOnlinePeers(peers);
+      useWorkspaceStore.getState().setOnlinePeers(Array.from(byUserId.values()));
     };
+
+    const clearAwareness = () => {
+      provider.awareness.setLocalState(null);
+    };
+    window.addEventListener('beforeunload', clearAwareness);
 
     filesMap.observe(syncFilesToStore);
     provider.awareness.on('change', syncPeersToStore);
@@ -74,6 +89,8 @@ export function useWorkspaceSync(): void {
     });
 
     return () => {
+      window.removeEventListener('beforeunload', clearAwareness);
+      clearAwareness();
       useWorkspaceStore.getState().setYjsBridge(null);
       filesMap.unobserve(syncFilesToStore);
       provider.awareness.off('change', syncPeersToStore);

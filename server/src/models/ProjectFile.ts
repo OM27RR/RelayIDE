@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Document } from 'mongoose';
-import type { FileNodeType } from '@devsync/shared';
+import type { FileNodeType, FileNodeVisibility } from '@devsync/shared';
 
 export interface ProjectFileDocument extends Document {
   projectSlug: string;
@@ -12,6 +12,7 @@ export interface ProjectFileDocument extends Document {
   ownerId?: string;
   ownerName?: string;
   removedUserIds: string[];
+  visibility?: FileNodeVisibility;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,6 +29,11 @@ const ProjectFileSchema = new Schema<ProjectFileDocument>(
     ownerId: { type: String, required: false },
     ownerName: { type: String, required: false },
     removedUserIds: { type: [String], default: [] },
+    visibility: {
+      type: String,
+      enum: ['shared', 'private'],
+      default: 'shared',
+    },
   },
   { timestamps: true },
 );

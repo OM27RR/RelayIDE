@@ -37,6 +37,12 @@ export function LoginPage() {
   useEffect(() => {
     setIsRegisterMode(location.hash === '#register');
     const searchParams = new URLSearchParams(location.search);
+    const rawRedirect = searchParams.get('redirect')?.trim();
+    const queryRedirect =
+      rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+        ? rawRedirect
+        : '/dashboard';
+
     const oauthError = searchParams.get('oauthError');
     if (oauthError) {
       setErrorMessage(oauthError);
@@ -48,9 +54,14 @@ export function LoginPage() {
       const oauthToken = hashParams.get('oauthToken');
       const oauthEmail = hashParams.get('email') || '';
       const persistent = hashParams.get('keepSignedIn') !== '0';
+      const hashRedirect = hashParams.get('redirect')?.trim();
+      const target =
+        hashRedirect && hashRedirect.startsWith('/') && !hashRedirect.startsWith('//')
+          ? hashRedirect
+          : queryRedirect;
       if (oauthToken) {
         saveAuthSession(oauthEmail, oauthToken, persistent);
-        navigate('/dashboard', { replace: true });
+        navigate(target, { replace: true });
         return;
       }
     }
@@ -157,13 +168,21 @@ export function LoginPage() {
     };
   }, []);
 
+  const getPostLoginPath = (): string => {
+    const raw = new URLSearchParams(location.search).get('redirect')?.trim();
+    if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
+      return raw;
+    }
+    return '/dashboard';
+  };
+
   const completeLogin = (
     userEmail: string,
     token?: string,
     persistent = keepSignedIn,
   ) => {
     saveAuthSession(userEmail, token, persistent);
-    navigate('/dashboard');
+    navigate(getPostLoginPath());
   };
 
   const handleOAuth = (provider: 'github' | 'google') => {
@@ -172,9 +191,11 @@ export function LoginPage() {
     setSubmitting(true);
     clearAuthSession();
     const base = getApiBaseUrl();
+    const postLogin = getPostLoginPath();
     const params = new URLSearchParams({
       origin: window.location.origin,
       keepSignedIn: keepSignedIn ? 'true' : 'false',
+      ...(postLogin !== '/dashboard' ? { redirect: postLogin } : {}),
     });
     window.location.assign(`${base}/api/auth/${provider}?${params.toString()}`);
   };

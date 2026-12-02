@@ -22,7 +22,11 @@ function sanitizeColor(raw: unknown): string {
 }
 
 /** Update injected CSS rules for remote collaborator line highlights and text selections. */
-export function syncRemoteCursorStyles(awareness: Awareness, localClientId: number): void {
+export function syncRemoteCursorStyles(
+  awareness: Awareness,
+  localClientId: number,
+  localUserId?: string,
+): void {
   let styleEl = document.getElementById(CURSOR_STYLE_ELEMENT_ID) as HTMLStyleElement | null;
   if (!styleEl) {
     styleEl = document.createElement('style');
@@ -33,7 +37,10 @@ export function syncRemoteCursorStyles(awareness: Awareness, localClientId: numb
   const rules: string[] = [];
   awareness.getStates().forEach((state, clientId) => {
     if (clientId === localClientId) return;
-    const user = (state as { user?: { color?: unknown } }).user;
+    const user = (state as { user?: { userId?: unknown; color?: unknown } }).user;
+    if (localUserId && typeof user?.userId === 'string' && user.userId === localUserId) {
+      return;
+    }
     const color = sanitizeColor(user?.color);
 
     rules.push(`

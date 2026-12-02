@@ -20,6 +20,7 @@ export function TopBar() {
   const role = useWorkspaceStore((s) => s.role);
   const setRole = useWorkspaceStore((s) => s.setRole);
   const localUser = useWorkspaceStore((s) => s.localUser);
+  const collaborators = useWorkspaceStore((s) => s.collaborators);
   const hasJoined = useWorkspaceStore((s) => s.hasJoined);
   const onlinePeers = useWorkspaceStore((s) => s.onlinePeers);
   const isRunning = useWorkspaceStore((s) => s.isRunning);
@@ -30,7 +31,7 @@ export function TopBar() {
 
   const activePath = activeFileId ? getFilePath(activeFileId, files) : '';
 
-  const avatarList =
+  const rawAvatars =
     onlinePeers.length > 0
       ? onlinePeers
       : hasJoined
@@ -45,6 +46,17 @@ export function TopBar() {
             },
           ]
         : [];
+
+  const seenUserIds = new Set<string>();
+  const avatarList = rawAvatars.filter((peer) => {
+    if (seenUserIds.has(peer.userId)) return false;
+    seenUserIds.add(peer.userId);
+    return true;
+  });
+
+  const isProjectOwner =
+    role === 'owner' ||
+    collaborators.some((c) => c.userId === localUser.userId && c.role === 'owner');
 
   return (
     <header className="h-11 shrink-0 border-b border-[#3C4043] bg-[#28292C] px-3 flex items-center justify-between gap-3 select-none">
@@ -69,28 +81,34 @@ export function TopBar() {
       </div>
 
       <div className="flex items-center gap-2.5 shrink-0">
-        <div
-          className="hidden sm:inline-flex items-center rounded-md bg-[#202124] border border-[#3C4043] p-0.5 text-[11px]"
-          title="Preview workspace role permissions"
-        >
-          {ROLES.map((item) => {
-            const active = role === item;
-            return (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setRole(item)}
-                className={`px-2 py-0.5 rounded capitalize transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#35363A] text-[#F1F3F4] font-medium'
-                    : 'text-[#9AA0A6] hover:text-[#E8EAED]'
-                }`}
-              >
-                {item}
-              </button>
-            );
-          })}
-        </div>
+        {isProjectOwner ? (
+          <div
+            className="hidden sm:inline-flex items-center rounded-md bg-[#202124] border border-[#3C4043] p-0.5 text-[11px]"
+            title="Preview workspace role permissions"
+          >
+            {ROLES.map((item) => {
+              const active = role === item;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => setRole(item)}
+                  className={`px-2 py-0.5 rounded capitalize transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#35363A] text-[#F1F3F4] font-medium'
+                      : 'text-[#9AA0A6] hover:text-[#E8EAED]'
+                  }`}
+                >
+                  {item}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-[#202124] border border-[#3C4043] text-[11px] capitalize text-[#BDC1C6]">
+            {role}
+          </span>
+        )}
 
         <div className="hidden md:flex items-center -space-x-1.5">
           {avatarList.slice(0, 5).map((peer) => (

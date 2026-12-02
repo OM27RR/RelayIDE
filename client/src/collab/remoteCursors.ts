@@ -117,6 +117,7 @@ export function attachRemoteCursors(
   model: Monaco.editor.ITextModel,
   awareness: Awareness,
   isApplyingRemote: () => boolean,
+  getLocalUserId?: () => string | undefined,
 ): () => void {
   const widgets = new Map<number, RemoteWidgetEntry>();
   const decorations = editor.createDecorationsCollection([]);
@@ -142,17 +143,40 @@ export function attachRemoteCursors(
   const renderRemoteCursors = () => {
     if (editor.getModel() !== model) return;
 
-    syncRemoteCursorStyles(awareness, ydoc.clientID);
+    const localUserId = getLocalUserId?.();
+    syncRemoteCursorStyles(awareness, ydoc.clientID, localUserId);
 
     const activeIds = new Set<number>();
     const nextDecorations: Monaco.editor.IModelDeltaDecoration[] = [];
     const decorationParts: string[] = [];
 
+    // Deduplicate remote awareness entries per userId so a refreshed tab never leaves a ghost self-cursor
+    const latestClientByUser = new Map<string, number>();
     awareness.getStates().forEach((state, clientId) => {
       if (clientId === ydoc.clientID) return;
+      const typed = state as { user?: { userId?: unknown; name?: unknown }; status?: unknown };
+      const remoteUserId =
+        typeof typed.user?.userId === 'string' && typed.user.userId
+          ? typed.user.userId
+          : null;
+      if (localUserId && remoteUserId === localUserId) return;
+      const dedupeKey = remoteUserId || `client-${clientId}`;
+      const prevClientId = latestClientByUser.get(dedupeKey);
+      if (
+        prevClientId === undefined ||
+        typed.status === 'typing' ||
+        clientId > prevClientId
+      ) {
+        latestClientByUser.set(dedupeKey, clientId);
+      }
+    });
+    const allowedClientIds = new Set(latestClientByUser.values());
+
+    awareness.getStates().forEach((state, clientId) => {
+      if (clientId === ydoc.clientID || !allowedClientIds.has(clientId)) return;
 
       const typedState = state as {
-        user?: { name?: unknown; color?: unknown };
+        user?: { userId?: unknown; name?: unknown; color?: unknown };
         status?: unknown;
         selection?: RelativeSelectionState;
       };

@@ -196,10 +196,16 @@ export function CodeEditor() {
     const { localUser: userState, hasJoined: joined } = useWorkspaceStore.getState();
     if (joined) {
       provider.awareness.setLocalStateField('user', {
+        userId: userState.userId,
         name: userState.name,
         color: userState.color,
       });
     }
+
+    const clearEditorAwareness = () => {
+      provider.awareness.setLocalState(null);
+    };
+    window.addEventListener('beforeunload', clearEditorAwareness);
 
     const syncErrorBadge = () => {
       if (model.isDisposed()) return;
@@ -320,11 +326,14 @@ export function CodeEditor() {
       model,
       provider.awareness,
       binding.isApplyingRemote,
+      () => useWorkspaceStore.getState().localUser.userId,
     );
 
     runDiagnostics();
 
     return () => {
+      window.removeEventListener('beforeunload', clearEditorAwareness);
+      clearEditorAwareness();
       if (idleTimer !== undefined) window.clearTimeout(idleTimer);
       if (diagTimer !== undefined) window.clearTimeout(diagTimer);
       setLocalTypingStatus('idle');
@@ -387,10 +396,11 @@ export function CodeEditor() {
     const provider = providerRef.current;
     if (!provider || !hasJoined) return;
     provider.awareness.setLocalStateField('user', {
+      userId: localUser.userId,
       name: localUser.name,
       color: localUser.color,
     });
-  }, [hasJoined, localUser.name, localUser.color]);
+  }, [hasJoined, localUser.userId, localUser.name, localUser.color]);
 
   return (
     <div

@@ -7,6 +7,7 @@ import type {
   ExecutionRecord,
   FileNode,
   FileNodeType,
+  FileNodeVisibility,
   ProjectCollaborator,
 } from '@devsync/shared';
 import {
@@ -28,7 +29,7 @@ import {
   getFilePath,
   getLanguageMeta,
 } from '@/utils/languageMeta';
-import { apiFetch, getStoredAuthToken } from '@/utils/apiClient';
+import { apiFetch, clearAuthSession, getStoredAuthToken } from '@/utils/apiClient';
 
 export type ActivityTab = 'explorer' | 'search' | 'collaborators' | 'ai';
 export type BottomTab = 'output' | 'terminal' | 'history';
@@ -127,7 +128,15 @@ interface WorkspaceState {
   closeTab: (fileId: string) => void;
   updateFileContent: (fileId: string, content: string) => void;
   consumePendingTemplate: (fileId: string) => void;
-  createNode: (name: string, type: FileNodeType, parentId: string | null) => void;
+  createNode: (
+    name: string,
+    type: FileNodeType,
+    parentId: string | null,
+    visibility?: FileNodeVisibility,
+  ) => void;
+  toggleNodeVisibility: (nodeId: string) => void;
+  defaultNewFileVisibility: FileNodeVisibility;
+  setDefaultNewFileVisibility: (visibility: FileNodeVisibility) => void;
   renameNode: (nodeId: string, newName: string) => void;
   deleteNode: (nodeId: string) => void;
   flashSaved: () => void;
@@ -159,6 +168,14 @@ interface WorkspaceState {
   applyAiCodeToEditor: (code: string) => void;
   sendAiPrompt: (prompt: string, mode?: AiActionMode) => Promise<void>;
   clearAiMessages: () => void;
+}
+
+export function isNodeVisibleToUser(node: FileNode, userId: string): boolean {
+  if (node.removedUserIds?.includes(userId)) return false;
+  if (node.visibility === 'private' && node.ownerId && node.ownerId !== userId) {
+    return false;
+  }
+  return true;
 }
 
 function collectDescendantIds(rootId: string, files: FileNode[]): Set<string> {
@@ -379,6 +396,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   aiLoading: false,
   aiError: null,
   aiModel: 'gpt-4o-mini',
+  defaultNewFileVisibility: 'shared',
+
+  setDefaultNewFileVisibility: (defaultNewFileVisibility) =>
+    set({ defaultNewFileVisibility }),
 
   setLocalUser: (patch) => {
     const nextUser: LocalCollabUser = { ...get().localUser, ...patch };
@@ -450,8 +471,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           identityPromptOpen: false,
         });
       }
-    } catch {
-      // Keep local identity if /api/auth/me fails
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        /not authenticated|401/i.test(err.message)
+      ) {
+        clearAuthSession();
+        return;
+      }
+      // Keep local identity if offline
     }
 
     try {
@@ -632,7 +660,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       const accessibleIds = new Set(
         merged
-          .filter((f) => !f.removedUserIds?.includes(myId))
+          .filter((f) => isNodeVisibleToUser(f, myId))
           .map((f) => f.id),
       );
       const removedActiveFile = prev.activeFileId
@@ -750,7 +778,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         (f) =>
           f.id === fileId &&
           f.type === 'file' &&
-          !f.removedUserIds?.includes(state.localUser.userId),
+          isNodeVisibleToUser(f, state.localUser.userId),
       );
       if (!target) return state;
       const openTabIds = state.openTabIds.includes(fileId)
@@ -800,10 +828,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
   },
 
-  createNode: (rawName, type, parentId) => {
+  createNode: (rawName, type, parentId, visibility) => {
     const name = rawName.trim();
-    const { role, localUser, projectId } = get();
+    const {
+      role,
+      localUser,
+      projectId,
+      files,
+      defaultNewFileVisibility,
+    } = get();
     if (!name || role === 'viewer') return;
+    const parentNode = parentId ? files.find((f) => f.id === parentId) : null;
+    const effectiveVisibility: FileNodeVisibility =
+      visibility ??
+      (parentNode?.visibility === 'private'
+        ? 'private'
+        : defaultNewFileVisibility);
     const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
     const meta = type === 'file' ? getLanguageMeta(name) : null;
@@ -818,6 +858,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       ownerId: localUser.userId,
       ownerName: localUser.name,
       removedUserIds: [],
+      visibility: effectiveVisibility,
     };
 
     deletedNodeIds.delete(id);
@@ -851,6 +892,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         openTabIds: type === 'file' ? [...state.openTabIds, id] : state.openTabIds,
         activeFileId: type === 'file' ? id : state.activeFileId,
       };
+    });
+  },
+
+  toggleNodeVisibility: (nodeId) => {
+    const { files, localUser, role, projectId, yjsBridge, fileContents } = get();
+    if (role === 'viewer') return;
+    const target = files.find((f) => f.id === nodeId);
+    if (!target || (target.ownerId && target.ownerId !== localUser.userId)) return;
+
+    const nextVisibility: FileNodeVisibility =
+      target.visibility === 'private' ? 'shared' : 'private';
+    const updated: FileNode = {
+      ...target,
+      visibility: nextVisibility,
+      updatedAt: new Date().toISOString(),
+    };
+
+    yjsBridge?.upsertFile(updated);
+    persistNodeToServer(
+      projectId,
+      updated,
+      target.type === 'file' ? fileContents[target.id] : undefined,
+    );
+
+    set((state) => {
+      const nextFiles = state.files.map((f) => (f.id === nodeId ? updated : f));
+      writeCachedWorkspace(projectId, nextFiles, state.fileContents);
+      return { files: nextFiles };
     });
   },
 

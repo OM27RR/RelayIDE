@@ -6,6 +6,7 @@ import {
   apiFetch,
   clearAuthSession,
   getStoredAuthEmail,
+  getStoredAuthToken,
   saveAuthSession,
 } from '@/utils/apiClient';
 import {
@@ -100,6 +101,11 @@ export function WorkspaceWelcomePage() {
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (!getStoredAuthToken()) {
+      navigate('/login', { replace: true });
+      return;
+    }
+
     let cancelled = false;
     void (async () => {
       try {
@@ -137,8 +143,15 @@ export function WorkspaceWelcomePage() {
           setProjects(dbItems);
           writeLocalProjects(dbItems);
         }
-      } catch {
-        // Keep local fallback projects when browsing without backend session
+      } catch (err) {
+        if (
+          !cancelled &&
+          err instanceof Error &&
+          /not authenticated|401/i.test(err.message)
+        ) {
+          clearAuthSession();
+          navigate('/login', { replace: true });
+        }
       } finally {
         if (!cancelled) setLoadingProjects(false);
       }
@@ -146,7 +159,7 @@ export function WorkspaceWelcomePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [navigate, setLocalUser]);
 
   const openModal = (mode: ModalMode) => {
     setModalMode(mode);

@@ -28,6 +28,8 @@ export interface ProjectCollaborator {
   role: CollaboratorRole;
 }
 
+export type FileNodeVisibility = 'shared' | 'private';
+
 export interface FileNode {
   id: string;
   name: string;
@@ -38,6 +40,7 @@ export interface FileNode {
   ownerId?: string;
   ownerName?: string;
   removedUserIds?: string[];
+  visibility?: FileNodeVisibility;
 }
 
 export interface Project {

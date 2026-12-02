@@ -6,14 +6,16 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Lock,
   Pencil,
   RotateCcw,
   Trash2,
   UserMinus,
+  Users,
 } from 'lucide-react';
 import type { FileNode, FileNodeType } from '@devsync/shared';
 import { AiAssistantPane } from '@/components/ide/AiAssistantPane';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { isNodeVisibleToUser, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getLanguageMeta } from '@/utils/languageMeta';
 
 function sortNodes(nodes: FileNode[]): FileNode[] {
@@ -32,6 +34,7 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
   const toggleFolder = useWorkspaceStore((s) => s.toggleFolder);
   const openFile = useWorkspaceStore((s) => s.openFile);
   const createNode = useWorkspaceStore((s) => s.createNode);
+  const toggleNodeVisibility = useWorkspaceStore((s) => s.toggleNodeVisibility);
   const renameNode = useWorkspaceStore((s) => s.renameNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
 
@@ -44,14 +47,13 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
   const isFolder = node.type === 'folder';
   const isExpanded = expandedFolderIds.includes(node.id);
   const isActive = activeFileId === node.id;
-  const canDelete =
-    role !== 'viewer' && (!node.ownerId || node.ownerId === localUser.userId);
+  const isNodeOwner = !node.ownerId || node.ownerId === localUser.userId;
+  const canDelete = role !== 'viewer' && isNodeOwner;
+  const isPrivate = node.visibility === 'private';
   const children = isFolder
     ? sortNodes(
         files.filter(
-          (f) =>
-            f.parentId === node.id &&
-            !f.removedUserIds?.includes(localUser.userId),
+          (f) => f.parentId === node.id && isNodeVisibleToUser(f, localUser.userId),
         ),
       )
     : [];
@@ -148,6 +150,31 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          {isNodeOwner && role !== 'viewer' && (
+            <button
+              type="button"
+              title={
+                isPrivate
+                  ? 'Private (Only you) — click to share with all collaborators'
+                  : 'Shared with all collaborators — click to make private'
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleNodeVisibility(node.id);
+              }}
+              className={`p-0.5 transition-opacity cursor-pointer ${
+                isPrivate
+                  ? 'opacity-100 text-[#F59E0B] hover:text-[#FBBF24]'
+                  : 'opacity-50 group-hover:opacity-100 text-[#9AA0A6] hover:text-[#81C995]'
+              }`}
+            >
+              {isPrivate ? (
+                <Lock className="w-3 h-3" />
+              ) : (
+                <Users className="w-3 h-3" />
+              )}
+            </button>
+          )}
           {isFolder && role !== 'viewer' && (
             <>
               <button
@@ -254,6 +281,12 @@ export function FileExplorer() {
   const onlinePeers = useWorkspaceStore((s) => s.onlinePeers);
   const collaborators = useWorkspaceStore((s) => s.collaborators);
   const role = useWorkspaceStore((s) => s.role);
+  const defaultNewFileVisibility = useWorkspaceStore(
+    (s) => s.defaultNewFileVisibility,
+  );
+  const setDefaultNewFileVisibility = useWorkspaceStore(
+    (s) => s.setDefaultNewFileVisibility,
+  );
   const createNode = useWorkspaceStore((s) => s.createNode);
   const openFile = useWorkspaceStore((s) => s.openFile);
   const removeMemberFromFile = useWorkspaceStore((s) => s.removeMemberFromFile);
@@ -266,8 +299,8 @@ export function FileExplorer() {
 
   if (!sidebarOpen) return null;
 
-  const accessibleFiles = files.filter(
-    (f) => !f.removedUserIds?.includes(localUser.userId),
+  const accessibleFiles = files.filter((f) =>
+    isNodeVisibleToUser(f, localUser.userId),
   );
   const activeFile = accessibleFiles.find((f) => f.id === activeFileId) ?? null;
   const isActiveFileOwner = Boolean(
@@ -299,6 +332,36 @@ export function FileExplorer() {
             </span>
             {role !== 'viewer' && (
               <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  title={
+                    defaultNewFileVisibility === 'shared'
+                      ? 'New files: Shared with collaborators (click for Private)'
+                      : 'New files: Private to you (click for Shared)'
+                  }
+                  onClick={() =>
+                    setDefaultNewFileVisibility(
+                      defaultNewFileVisibility === 'shared' ? 'private' : 'shared',
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer ${
+                    defaultNewFileVisibility === 'private'
+                      ? 'bg-[#28292C] border-[#F59E0B]/50 text-[#FBBF24]'
+                      : 'bg-[#28292C] border-[#3C4043] text-[#81C995] hover:border-[#5F6368]'
+                  }`}
+                >
+                  {defaultNewFileVisibility === 'private' ? (
+                    <>
+                      <Lock className="w-2.5 h-2.5" />
+                      <span>Only Me</span>
+                    </>
+                  ) : (
+                    <>
+                      <Users className="w-2.5 h-2.5" />
+                      <span>Shared</span>
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   title="New File (root / outside folders)"

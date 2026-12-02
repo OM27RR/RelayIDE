@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, X } from 'lucide-react';
 import { useWorkspaceSync } from '@/collab/useWorkspaceSync';
+import { getStoredAuthToken } from '@/utils/apiClient';
 import { TopBar } from '@/components/ide/TopBar';
 import { ActivityRail } from '@/components/ide/ActivityRail';
 import { FileExplorer } from '@/components/ide/FileExplorer';
@@ -16,6 +17,8 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 export function WorkspacePage() {
   const { projectId } = useParams<{ projectId?: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
   const activeProjectId = useWorkspaceStore((s) => s.projectId);
   const setProjectContext = useWorkspaceStore((s) => s.setProjectContext);
   const loadProjectWorkspace = useWorkspaceStore((s) => s.loadProjectWorkspace);
@@ -26,15 +29,30 @@ export function WorkspacePage() {
   const setActivityTab = useWorkspaceStore((s) => s.setActivityTab);
 
   useEffect(() => {
+    if (!getStoredAuthToken()) {
+      navigate(`/login?redirect=${encodeURIComponent(location.pathname)}`, {
+        replace: true,
+      });
+    }
+  }, [location.pathname, navigate]);
+
+  useEffect(() => {
     if (projectId) {
       setProjectContext(projectId);
     }
   }, [projectId, setProjectContext]);
 
   useEffect(() => {
-    void loadProjectWorkspace(activeProjectId);
+    if (!getStoredAuthToken()) return;
+    void loadProjectWorkspace(activeProjectId).then(() => {
+      if (!getStoredAuthToken()) {
+        navigate(`/login?redirect=${encodeURIComponent(location.pathname)}`, {
+          replace: true,
+        });
+      }
+    });
     void loadExecutions(activeProjectId);
-  }, [activeProjectId, loadProjectWorkspace, loadExecutions]);
+  }, [activeProjectId, loadProjectWorkspace, loadExecutions, location.pathname, navigate]);
 
   useEffect(() => {
     const onUnload = () => {

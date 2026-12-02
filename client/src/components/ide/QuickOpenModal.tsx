@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { isNodeVisibleToUser, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getFilePath, getLanguageMeta } from '@/utils/languageMeta';
 
 export function QuickOpenModal() {
@@ -28,7 +28,7 @@ export function QuickOpenModal() {
 
   const candidates = files
     .filter(
-      (f) => f.type === 'file' && !f.removedUserIds?.includes(localUser.userId),
+      (f) => f.type === 'file' && isNodeVisibleToUser(f, localUser.userId),
     )
     .map((f) => ({ file: f, path: getFilePath(f.id, files) }))
     .filter((item) => item.path.toLowerCase().includes(query.toLowerCase()));

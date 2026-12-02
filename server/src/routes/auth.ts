@@ -32,6 +32,15 @@ interface GoogleUserInfoResponse {
   name?: string;
 }
 
+function resolveRedirectPath(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  return undefined;
+}
+
 function getDefaultClientOrigin(): string {
   const raw = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
   const first = raw
@@ -353,9 +362,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/auth/github', async (req, reply) => {
-    const query = req.query as { origin?: string; keepSignedIn?: string };
+    const query = req.query as {
+      origin?: string;
+      keepSignedIn?: string;
+      redirect?: string;
+    };
     const returnOrigin = resolveClientOrigin(req, query?.origin);
     const keepSignedIn = query?.keepSignedIn !== 'false';
+    const redirectPath = resolveRedirectPath(query?.redirect);
     const clientId = process.env.GITHUB_CLIENT_ID?.trim();
     const clientSecret = process.env.GITHUB_CLIENT_SECRET?.trim();
 
@@ -370,6 +384,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       returnOrigin,
       keepSignedIn,
       provider: 'github',
+      redirectPath,
     });
     const callbackUrl = resolveOAuthCallbackUrl(req, 'github');
 
@@ -519,6 +534,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         oauthToken: token,
         email: user.email,
         keepSignedIn: keepSignedIn ? '1' : '0',
+        ...(parsedState.redirectPath ? { redirect: parsedState.redirectPath } : {}),
       });
       return reply.redirect(`${returnOrigin}/login#${hashParams.toString()}`);
     } catch (err) {
@@ -528,9 +544,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/auth/google', async (req, reply) => {
-    const query = req.query as { origin?: string; keepSignedIn?: string };
+    const query = req.query as {
+      origin?: string;
+      keepSignedIn?: string;
+      redirect?: string;
+    };
     const returnOrigin = resolveClientOrigin(req, query?.origin);
     const keepSignedIn = query?.keepSignedIn !== 'false';
+    const redirectPath = resolveRedirectPath(query?.redirect);
     const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
 
@@ -545,6 +566,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       returnOrigin,
       keepSignedIn,
       provider: 'google',
+      redirectPath,
     });
     const callbackUrl = resolveOAuthCallbackUrl(req, 'google');
 
@@ -666,6 +688,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         oauthToken: token,
         email: user.email,
         keepSignedIn: keepSignedIn ? '1' : '0',
+        ...(parsedState.redirectPath ? { redirect: parsedState.redirectPath } : {}),
       });
       return reply.redirect(`${returnOrigin}/login#${hashParams.toString()}`);
     } catch (err) {

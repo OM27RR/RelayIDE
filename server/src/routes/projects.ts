@@ -39,6 +39,7 @@ const fileNodeSchema = z.object({
   ownerId: z.string().optional(),
   ownerName: z.string().optional(),
   removedUserIds: z.array(z.string()).optional(),
+  visibility: z.enum(['shared', 'private']).optional(),
 });
 
 const upsertFileSchema = z.object({
@@ -343,34 +344,38 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     }
 
     const cleanEmail = parsed.data.email.toLowerCase();
-    const existingIdx = project.collaborators.findIndex(
-      (c) => c.email.toLowerCase() === cleanEmail,
-    );
+    if (cleanEmail === project.ownerEmail) {
+      return reply.status(400).send({
+        error: 'You are already the owner of this project.',
+      });
+    }
+
     const registeredUser = await UserModel.findOne({ email: cleanEmail })
       .select('name email avatarColor')
       .lean();
+    if (!registeredUser) {
+      return reply.status(404).send({
+        error: `No DevSync account found for ${cleanEmail}. Ask them to sign up first before inviting.`,
+      });
+    }
+
+    const existingIdx = project.collaborators.findIndex(
+      (c) => c.email.toLowerCase() === cleanEmail,
+    );
 
     if (existingIdx >= 0) {
       project.collaborators[existingIdx].role = parsed.data.role;
-      if (registeredUser) {
-        project.collaborators[existingIdx].userId = registeredUser._id.toString();
-        project.collaborators[existingIdx].name =
-          registeredUser.name || project.collaborators[existingIdx].name;
-      }
+      project.collaborators[existingIdx].userId = registeredUser._id.toString();
+      project.collaborators[existingIdx].name =
+        registeredUser.name || project.collaborators[existingIdx].name;
+      project.collaborators[existingIdx].avatarColor =
+        registeredUser.avatarColor || project.collaborators[existingIdx].avatarColor;
     } else {
-      const localName = cleanEmail.split('@')[0] || 'Collaborator';
-      const displayName = localName
-        .split(/[._-]/)
-        .filter(Boolean)
-        .map((part) => part[0].toUpperCase() + part.slice(1))
-        .join(' ');
-      const palette = ['#F59E0B', '#EC4899', '#06B6D4', '#8B5CF6'];
       project.collaborators.push({
-        userId: registeredUser ? registeredUser._id.toString() : `invited-${Date.now()}`,
-        name: registeredUser?.name || displayName || cleanEmail,
+        userId: registeredUser._id.toString(),
+        name: registeredUser.name || cleanEmail,
         email: cleanEmail,
-        avatarColor:
-          registeredUser?.avatarColor || palette[project.collaborators.length % palette.length],
+        avatarColor: registeredUser.avatarColor || '#6366F1',
         role: parsed.data.role,
       });
     }
@@ -476,6 +481,10 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const files: FileNode[] = [];
     const fileContents: Record<string, string> = {};
     for (const d of docs) {
+      const visibility = d.visibility === 'private' ? 'private' : 'shared';
+      if (visibility === 'private' && d.ownerId && d.ownerId !== authUser.userId) {
+        continue;
+      }
       files.push({
         id: d.nodeId,
         name: d.name,
@@ -486,6 +495,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
         ownerId: d.ownerId,
         ownerName: d.ownerName,
         removedUserIds: d.removedUserIds ?? [],
+        visibility,
       });
       if (d.type === 'file' && !d.removedUserIds?.includes(authUser.userId)) {
         fileContents[d.nodeId] = d.content ?? '';
@@ -530,6 +540,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       ownerId: node.ownerId ?? authUser.userId,
       ownerName: node.ownerName ?? authUser.name,
       removedUserIds: node.removedUserIds ?? [],
+      visibility: node.visibility ?? 'shared',
     };
     if (content !== undefined) {
       setFields.content = content;
@@ -558,6 +569,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
         ownerId: saved.ownerId,
         ownerName: saved.ownerName,
         removedUserIds: saved.removedUserIds ?? [],
+        visibility: saved.visibility === 'private' ? 'private' : 'shared',
       },
     });
   });
@@ -597,6 +609,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
         ownerId: node.ownerId ?? authUser.userId,
         ownerName: node.ownerName ?? authUser.name,
         removedUserIds: node.removedUserIds ?? [],
+        visibility: node.visibility ?? 'shared',
       };
       if (content !== undefined) {
         setFields.content = content;

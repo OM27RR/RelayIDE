@@ -26,6 +26,7 @@ export interface OAuthStatePayload {
   returnOrigin: string;
   keepSignedIn: boolean;
   provider: 'github' | 'google';
+  redirectPath?: string;
 }
 
 export function signOAuthState(payload: OAuthStatePayload): string {
@@ -43,6 +44,8 @@ export function verifyOAuthState(token: string): OAuthStatePayload | null {
         returnOrigin: decoded.returnOrigin,
         keepSignedIn: decoded.keepSignedIn !== false,
         provider: decoded.provider,
+        redirectPath:
+          typeof decoded.redirectPath === 'string' ? decoded.redirectPath : undefined,
       };
     }
     return null;
