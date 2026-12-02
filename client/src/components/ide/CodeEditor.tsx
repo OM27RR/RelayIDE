@@ -30,10 +30,18 @@ export function CodeEditor() {
   const setLocalTypingStatus = useWorkspaceStore((s) => s.setLocalTypingStatus);
   const setDiagnostics = useWorkspaceStore((s) => s.setDiagnostics);
   const setJumpToLineHandler = useWorkspaceStore((s) => s.setJumpToLineHandler);
+  const setSelectedCode = useWorkspaceStore((s) => s.setSelectedCode);
+  const setApplyEditorCodeHandler = useWorkspaceStore(
+    (s) => s.setApplyEditorCodeHandler,
+  );
+  const hydratedContent = useWorkspaceStore((s) =>
+    activeFile ? s.fileContents[activeFile.id] : undefined,
+  );
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
+  const ytextRef = useRef<{ fileId: string; ydoc: Y.Doc; ytext: Y.Text } | null>(null);
   const [editorReady, setEditorReady] = useState(false);
 
   const activeFile = files.find((f) => f.id === activeFileId) ?? null;
@@ -97,6 +105,16 @@ export function CodeEditor() {
       });
     });
 
+    editor.onDidChangeCursorSelection(() => {
+      const m = editor.getModel();
+      const sel = editor.getSelection();
+      if (!m || !sel || sel.isEmpty()) {
+        setSelectedCode('');
+        return;
+      }
+      setSelectedCode(m.getValueInRange(sel));
+    });
+
     setEditorReady(true);
   };
 
@@ -127,10 +145,30 @@ export function CodeEditor() {
       editor.focus();
     });
 
+    setApplyEditorCodeHandler((code, mode) => {
+      if (model.isDisposed()) return;
+      const selection = editor.getSelection();
+      const targetRange =
+        mode === 'replaceSelection' && selection && !selection.isEmpty()
+          ? selection
+          : model.getFullModelRange();
+      editor.pushUndoStop();
+      editor.executeEdits('devsync-ai', [
+        {
+          range: targetRange,
+          text: code,
+          forceMoveMarkers: true,
+        },
+      ]);
+      editor.pushUndoStop();
+      editor.focus();
+    });
+
     const room = `file:${projectId}:${activeFile.id}`;
     const ydoc = new Y.Doc();
     const idbPersistence = new IndexeddbPersistence(`editor-${room}`, ydoc);
     const ytext = ydoc.getText('monaco');
+    ytextRef.current = { fileId: activeFile.id, ydoc, ytext };
 
     const provider = new WebsocketProvider(getYjsWsUrl(), room, ydoc);
     providerRef.current = provider;
@@ -187,14 +225,18 @@ export function CodeEditor() {
     const applyPendingTemplateIfEmpty = () => {
       if (seedApplied) return;
       const store = useWorkspaceStore.getState();
-      const template = store.pendingTemplates[activeFile.id];
-      if (!template) return;
+      const pending = store.pendingTemplates[activeFile.id];
+      const persisted = store.fileContents[activeFile.id];
+      const initialContent = pending ?? persisted;
+      if (!initialContent) return;
       seedApplied = true;
-      store.consumePendingTemplate(activeFile.id);
+      if (pending) {
+        store.consumePendingTemplate(activeFile.id);
+      }
       if (ytext.length === 0) {
         ydoc.transact(() => {
           if (ytext.length === 0) {
-            ytext.insert(0, template);
+            ytext.insert(0, initialContent);
           }
         });
       }
@@ -202,12 +244,18 @@ export function CodeEditor() {
 
     idbPersistence.once('synced', () => {
       idbSynced = true;
-      applyPendingTemplateIfEmpty();
+      if (ytext.length > 0) {
+        updateFileContent(activeFile.id, ytext.toString());
+      } else {
+        applyPendingTemplateIfEmpty();
+      }
     });
 
     const onSync = (isSynced: boolean) => {
       if (isSynced) {
-        if (idbSynced) {
+        if (ytext.length > 0) {
+          updateFileContent(activeFile.id, ytext.toString());
+        } else if (idbSynced) {
           applyPendingTemplateIfEmpty();
         }
         runDiagnostics();
@@ -253,6 +301,9 @@ export function CodeEditor() {
       setLocalTypingStatus('idle');
       setDiagnostics(0, null);
       setJumpToLineHandler(null);
+      setApplyEditorCodeHandler(null);
+      setSelectedCode('');
+      ytextRef.current = null;
       markerDisposable.dispose();
       diagContentDisposable.dispose();
       detachCursors();
@@ -282,9 +333,22 @@ export function CodeEditor() {
     setCollabStatus,
     setDiagnostics,
     setJumpToLineHandler,
+    setApplyEditorCodeHandler,
+    setSelectedCode,
     setLocalTypingStatus,
     updateFileContent,
   ]);
+
+  useEffect(() => {
+    const activeRef = ytextRef.current;
+    if (!activeFile || !activeRef || activeRef.fileId !== activeFile.id) return;
+    if (!hydratedContent || activeRef.ytext.length > 0) return;
+    activeRef.ydoc.transact(() => {
+      if (activeRef.ytext.length === 0) {
+        activeRef.ytext.insert(0, hydratedContent);
+      }
+    });
+  }, [activeFile?.id, hydratedContent]);
 
   useEffect(() => {
     const provider = providerRef.current;

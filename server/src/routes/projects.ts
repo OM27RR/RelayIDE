@@ -1,8 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import mongoose from 'mongoose';
+import * as Y from 'yjs';
 import { z } from 'zod';
+import type { FileNode } from '@devsync/shared';
 import { isDatabaseConnected } from '../db/connect.js';
 import { ProjectModel, type ProjectDocument } from '../models/Project.js';
+import { ProjectFileModel } from '../models/ProjectFile.js';
+import { YjsDocumentModel } from '../models/YjsDocument.js';
 import { getRequestUser } from '../utils/auth.js';
 
 const createProjectSchema = z.object({
@@ -22,6 +26,32 @@ const roleUpdateSchema = z.object({
   email: z.string().trim().email().optional(),
   userId: z.string().trim().min(1).optional(),
   role: z.enum(['owner', 'editor', 'viewer']),
+});
+
+const fileNodeSchema = z.object({
+  id: z.string().trim().min(1).max(160),
+  name: z.string().trim().min(1).max(160),
+  type: z.enum(['file', 'folder']),
+  parentId: z.string().trim().min(1).max(160).nullable(),
+  language: z.string().trim().max(40).optional(),
+  updatedAt: z.string().optional(),
+  ownerId: z.string().optional(),
+  ownerName: z.string().optional(),
+  removedUserIds: z.array(z.string()).optional(),
+});
+
+const upsertFileSchema = z.object({
+  node: fileNodeSchema,
+  content: z.string().max(1_000_000).optional(),
+});
+
+const batchFilesSchema = z.object({
+  files: z.array(fileNodeSchema).max(500),
+  fileContents: z.record(z.string().max(1_000_000)).optional(),
+});
+
+const updateFileContentSchema = z.object({
+  content: z.string().max(1_000_000),
 });
 
 function slugify(name: string): string {
@@ -56,13 +86,75 @@ function serializeProject(p: ProjectDocument) {
   };
 }
 
-function hasProjectAccess(project: ProjectDocument, userId: string, email: string): boolean {
+function getUserProjectRole(
+  project: ProjectDocument,
+  userId: string,
+  email: string,
+): 'owner' | 'editor' | 'viewer' | null {
   const lower = email.toLowerCase();
-  return (
-    project.ownerId === userId ||
-    project.ownerEmail === lower ||
-    project.collaborators.some((c) => c.userId === userId || c.email.toLowerCase() === lower)
+  if (project.ownerId === userId || project.ownerEmail === lower) {
+    return 'owner';
+  }
+  const match = project.collaborators.find(
+    (c) => c.userId === userId || c.email.toLowerCase() === lower,
   );
+  return match?.role ?? null;
+}
+
+function hasProjectAccess(project: ProjectDocument, userId: string, email: string): boolean {
+  return getUserProjectRole(project, userId, email) !== null;
+}
+
+async function backfillProjectFilesFromYjs(projectSlug: string): Promise<void> {
+  const wsDoc = await YjsDocumentModel.findOne({ docName: `workspace:${projectSlug}` }).lean();
+  if (!wsDoc?.state) return;
+
+  const ydoc = new Y.Doc();
+  try {
+    Y.applyUpdate(ydoc, new Uint8Array(wsDoc.state));
+    const filesMap = ydoc.getMap<FileNode>('files');
+    const nodes = Array.from(filesMap.values());
+    if (nodes.length === 0) return;
+
+    for (const node of nodes) {
+      if (!node?.id || !node?.name) continue;
+      let content = '';
+      if (node.type === 'file') {
+        const fileDocRecord = await YjsDocumentModel.findOne({
+          docName: `file:${projectSlug}:${node.id}`,
+        }).lean();
+        if (fileDocRecord?.state) {
+          const fileYdoc = new Y.Doc();
+          try {
+            Y.applyUpdate(fileYdoc, new Uint8Array(fileDocRecord.state));
+            content = fileYdoc.getText('monaco').toString();
+          } finally {
+            fileYdoc.destroy();
+          }
+        }
+      }
+      await ProjectFileModel.findOneAndUpdate(
+        { projectSlug, nodeId: node.id },
+        {
+          $setOnInsert: {
+            projectSlug,
+            nodeId: node.id,
+            name: node.name,
+            type: node.type,
+            parentId: node.parentId ?? null,
+            language: node.language,
+            content,
+            ownerId: node.ownerId,
+            ownerName: node.ownerName,
+            removedUserIds: node.removedUserIds ?? [],
+          },
+        },
+        { upsert: true },
+      );
+    }
+  } finally {
+    ydoc.destroy();
+  }
 }
 
 export async function registerProjectRoutes(app: FastifyInstance): Promise<void> {
@@ -204,9 +296,10 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (project.ownerId !== authUser.userId) {
+    if (project.ownerId !== authUser.userId && project.ownerEmail !== authUser.email.toLowerCase()) {
       return reply.status(403).send({ error: 'Only the project owner can delete it.' });
     }
+    await ProjectFileModel.deleteMany({ projectSlug: project.slug });
     await project.deleteOne();
     return reply.send({ ok: true });
   });
@@ -318,5 +411,254 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     );
     await project.save();
     return reply.send({ project: serializeProject(project) });
+  });
+
+  app.get('/api/projects/:slugOrId/files', async (req, reply) => {
+    if (!isDatabaseConnected()) {
+      return reply.send({ files: [], fileContents: {} });
+    }
+    const authUser = getRequestUser(req);
+    if (!authUser) {
+      return reply.status(401).send({ error: 'Not authenticated' });
+    }
+    const { slugOrId } = req.params as { slugOrId: string };
+    const project = await findProjectBySlugOrId(slugOrId);
+    if (!project) {
+      return reply.status(404).send({ error: 'Project not found.' });
+    }
+    if (!hasProjectAccess(project, authUser.userId, authUser.email)) {
+      return reply.status(403).send({ error: 'Access denied.' });
+    }
+
+    let docs = await ProjectFileModel.find({ projectSlug: project.slug })
+      .sort({ createdAt: 1 })
+      .lean();
+    if (docs.length === 0) {
+      await backfillProjectFilesFromYjs(project.slug);
+      docs = await ProjectFileModel.find({ projectSlug: project.slug })
+        .sort({ createdAt: 1 })
+        .lean();
+    }
+
+    const files: FileNode[] = [];
+    const fileContents: Record<string, string> = {};
+    for (const d of docs) {
+      files.push({
+        id: d.nodeId,
+        name: d.name,
+        type: d.type,
+        parentId: d.parentId ?? null,
+        language: d.language,
+        updatedAt: (d.updatedAt ?? new Date()).toISOString(),
+        ownerId: d.ownerId,
+        ownerName: d.ownerName,
+        removedUserIds: d.removedUserIds ?? [],
+      });
+      if (d.type === 'file' && !d.removedUserIds?.includes(authUser.userId)) {
+        fileContents[d.nodeId] = d.content ?? '';
+      }
+    }
+
+    return reply.send({ files, fileContents });
+  });
+
+  app.put('/api/projects/:slugOrId/files', async (req, reply) => {
+    if (!isDatabaseConnected()) {
+      return reply.status(503).send({ error: 'Database is not connected yet.' });
+    }
+    const authUser = getRequestUser(req);
+    if (!authUser) {
+      return reply.status(401).send({ error: 'Not authenticated' });
+    }
+    const parsed = upsertFileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: parsed.error.issues[0]?.message || 'Invalid file payload.',
+      });
+    }
+    const { slugOrId } = req.params as { slugOrId: string };
+    const project = await findProjectBySlugOrId(slugOrId);
+    if (!project) {
+      return reply.status(404).send({ error: 'Project not found.' });
+    }
+    const userRole = getUserProjectRole(project, authUser.userId, authUser.email);
+    if (!userRole || userRole === 'viewer') {
+      return reply.status(403).send({ error: 'You do not have edit access to this project.' });
+    }
+
+    const { node, content } = parsed.data;
+    const setFields: Record<string, unknown> = {
+      projectSlug: project.slug,
+      nodeId: node.id,
+      name: node.name,
+      type: node.type,
+      parentId: node.parentId ?? null,
+      language: node.language,
+      ownerId: node.ownerId ?? authUser.userId,
+      ownerName: node.ownerName ?? authUser.name,
+      removedUserIds: node.removedUserIds ?? [],
+    };
+    if (content !== undefined) {
+      setFields.content = content;
+    }
+
+    const saved = await ProjectFileModel.findOneAndUpdate(
+      { projectSlug: project.slug, nodeId: node.id },
+      {
+        $set: setFields,
+        ...(content === undefined ? { $setOnInsert: { content: '' } } : {}),
+      },
+      { upsert: true, new: true },
+    );
+
+    project.updatedAt = new Date();
+    await project.save();
+
+    return reply.send({
+      file: {
+        id: saved.nodeId,
+        name: saved.name,
+        type: saved.type,
+        parentId: saved.parentId ?? null,
+        language: saved.language,
+        updatedAt: saved.updatedAt.toISOString(),
+        ownerId: saved.ownerId,
+        ownerName: saved.ownerName,
+        removedUserIds: saved.removedUserIds ?? [],
+      },
+    });
+  });
+
+  app.put('/api/projects/:slugOrId/files/batch', async (req, reply) => {
+    if (!isDatabaseConnected()) {
+      return reply.status(503).send({ error: 'Database is not connected yet.' });
+    }
+    const authUser = getRequestUser(req);
+    if (!authUser) {
+      return reply.status(401).send({ error: 'Not authenticated' });
+    }
+    const parsed = batchFilesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'Invalid batch file payload.' });
+    }
+    const { slugOrId } = req.params as { slugOrId: string };
+    const project = await findProjectBySlugOrId(slugOrId);
+    if (!project) {
+      return reply.status(404).send({ error: 'Project not found.' });
+    }
+    const userRole = getUserProjectRole(project, authUser.userId, authUser.email);
+    if (!userRole || userRole === 'viewer') {
+      return reply.status(403).send({ error: 'You do not have edit access to this project.' });
+    }
+
+    const { files, fileContents = {} } = parsed.data;
+    for (const node of files) {
+      const content = fileContents[node.id];
+      const setFields: Record<string, unknown> = {
+        projectSlug: project.slug,
+        nodeId: node.id,
+        name: node.name,
+        type: node.type,
+        parentId: node.parentId ?? null,
+        language: node.language,
+        ownerId: node.ownerId ?? authUser.userId,
+        ownerName: node.ownerName ?? authUser.name,
+        removedUserIds: node.removedUserIds ?? [],
+      };
+      if (content !== undefined) {
+        setFields.content = content;
+      }
+      await ProjectFileModel.findOneAndUpdate(
+        { projectSlug: project.slug, nodeId: node.id },
+        {
+          $set: setFields,
+          ...(content === undefined ? { $setOnInsert: { content: '' } } : {}),
+        },
+        { upsert: true },
+      );
+    }
+
+    return reply.send({ ok: true, count: files.length });
+  });
+
+  app.patch('/api/projects/:slugOrId/files/:nodeId/content', async (req, reply) => {
+    if (!isDatabaseConnected()) {
+      return reply.status(503).send({ error: 'Database is not connected yet.' });
+    }
+    const authUser = getRequestUser(req);
+    if (!authUser) {
+      return reply.status(401).send({ error: 'Not authenticated' });
+    }
+    const parsed = updateFileContentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'Invalid file content payload.' });
+    }
+    const { slugOrId, nodeId } = req.params as { slugOrId: string; nodeId: string };
+    const project = await findProjectBySlugOrId(slugOrId);
+    if (!project) {
+      return reply.status(404).send({ error: 'Project not found.' });
+    }
+    const userRole = getUserProjectRole(project, authUser.userId, authUser.email);
+    if (!userRole || userRole === 'viewer') {
+      return reply.status(403).send({ error: 'You do not have edit access to this project.' });
+    }
+
+    const updated = await ProjectFileModel.findOneAndUpdate(
+      { projectSlug: project.slug, nodeId },
+      { $set: { content: parsed.data.content } },
+      { new: true },
+    );
+    if (!updated) {
+      return reply.status(404).send({ error: 'File not found.' });
+    }
+
+    project.updatedAt = new Date();
+    await project.save();
+
+    return reply.send({ ok: true, updatedAt: updated.updatedAt.toISOString() });
+  });
+
+  app.delete('/api/projects/:slugOrId/files/:nodeId', async (req, reply) => {
+    if (!isDatabaseConnected()) {
+      return reply.status(503).send({ error: 'Database is not connected yet.' });
+    }
+    const authUser = getRequestUser(req);
+    if (!authUser) {
+      return reply.status(401).send({ error: 'Not authenticated' });
+    }
+    const { slugOrId, nodeId } = req.params as { slugOrId: string; nodeId: string };
+    const project = await findProjectBySlugOrId(slugOrId);
+    if (!project) {
+      return reply.status(404).send({ error: 'Project not found.' });
+    }
+    const userRole = getUserProjectRole(project, authUser.userId, authUser.email);
+    if (!userRole || userRole === 'viewer') {
+      return reply.status(403).send({ error: 'You do not have edit access to this project.' });
+    }
+
+    const allNodes = await ProjectFileModel.find({ projectSlug: project.slug })
+      .select('nodeId parentId')
+      .lean();
+    const toRemove = new Set<string>([nodeId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const item of allNodes) {
+        if (item.parentId && toRemove.has(item.parentId) && !toRemove.has(item.nodeId)) {
+          toRemove.add(item.nodeId);
+          added = true;
+        }
+      }
+    }
+
+    await ProjectFileModel.deleteMany({
+      projectSlug: project.slug,
+      nodeId: { $in: Array.from(toRemove) },
+    });
+
+    project.updatedAt = new Date();
+    await project.save();
+
+    return reply.send({ ok: true, deletedIds: Array.from(toRemove) });
   });
 }

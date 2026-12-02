@@ -7,11 +7,11 @@ import {
   FolderOpen,
   FolderPlus,
   RotateCcw,
-  Sparkles,
   Trash2,
   UserMinus,
 } from 'lucide-react';
 import type { FileNode, FileNodeType } from '@devsync/shared';
+import { AiAssistantPane } from '@/components/ide/AiAssistantPane';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getLanguageMeta } from '@/utils/languageMeta';
 
@@ -189,7 +189,11 @@ export function FileExplorer() {
   };
 
   return (
-    <aside className="w-60 shrink-0 border-r border-[#3C4043] bg-[#242528] flex flex-col select-none">
+    <aside
+      className={`${
+        activityTab === 'ai' ? 'w-80' : 'w-60'
+      } shrink-0 border-r border-[#3C4043] bg-[#242528] flex flex-col select-none`}
+    >
       {activityTab === 'explorer' && (
         <>
           <div className="h-9 px-3 flex items-center justify-between border-b border-[#3C4043]">
@@ -489,18 +493,7 @@ export function FileExplorer() {
         </div>
       )}
 
-      {activityTab === 'ai' && (
-        <div className="p-3 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-[#E8EAED]">
-            <Sparkles className="w-3.5 h-3.5 text-[#F1F3F4]" />
-            <span>DevSync AI Assistant</span>
-          </div>
-          <p className="text-xs text-[#BDC1C6] leading-relaxed">
-            Context-aware code explanation and debugging will connect here in Phase 3
-            via the backend OpenAI service layer.
-          </p>
-        </div>
-      )}
+      {activityTab === 'ai' && <AiAssistantPane />}
     </aside>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import type { FileNode } from '@devsync/shared';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import {
   apiFetch,
@@ -7,6 +8,10 @@ import {
   getStoredAuthEmail,
   saveAuthSession,
 } from '@/utils/apiClient';
+import {
+  getBoilerplateForFilename,
+  getLanguageMeta,
+} from '@/utils/languageMeta';
 
 type ModalMode = 'project' | 'file' | 'folder';
 
@@ -77,6 +82,8 @@ function slugifyProject(name: string): string {
 export function WorkspaceWelcomePage() {
   const navigate = useNavigate();
   const activeProjectId = useWorkspaceStore((s) => s.projectId);
+  const localUser = useWorkspaceStore((s) => s.localUser);
+  const setLocalUser = useWorkspaceStore((s) => s.setLocalUser);
   const createNode = useWorkspaceStore((s) => s.createNode);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -96,10 +103,19 @@ export function WorkspaceWelcomePage() {
     let cancelled = false;
     void (async () => {
       try {
-        const me = await apiFetch<{ user: { email: string } }>('/api/auth/me');
+        const me = await apiFetch<{
+          user: { id: string; name: string; email: string; avatarColor?: string };
+        }>('/api/auth/me');
         if (!cancelled && me.user?.email) {
           setUserEmail(me.user.email);
           saveAuthSession(me.user.email);
+          if (me.user.id) {
+            setLocalUser({
+              userId: me.user.id,
+              name: me.user.name || me.user.email,
+              color: me.user.avatarColor || '#6366F1',
+            });
+          }
         }
         const res = await apiFetch<{
           projects: Array<{
@@ -149,12 +165,12 @@ export function WorkspaceWelcomePage() {
     const val = modalInput.trim();
     if (!val) return;
 
-    if (modalMode === 'file' || modalMode === 'folder') {
-      createNode(val, modalMode, null);
-    }
-
     let targetId =
-      modalMode === 'project' ? slugifyProject(val) : activeProjectId;
+      modalMode === 'project'
+        ? slugifyProject(val)
+        : projects.find((p) => p.targetProjectId === activeProjectId)?.targetProjectId ||
+          projects[0]?.targetProjectId ||
+          activeProjectId;
 
     if (modalMode === 'project') {
       try {
@@ -169,6 +185,51 @@ export function WorkspaceWelcomePage() {
         }
       } catch {
         // Continue locally if user is not signed in via JWT session
+      }
+    } else {
+      if (projects.length === 0) {
+        try {
+          const createdProj = await apiFetch<{
+            project: { id: string; slug: string; name: string };
+          }>('/api/projects', {
+            method: 'POST',
+            body: JSON.stringify({ name: 'DevSync Workspace' }),
+          });
+          if (createdProj.project?.slug) {
+            targetId = createdProj.project.slug;
+          }
+        } catch {
+          // Continue with activeProjectId if unauthenticated
+        }
+      }
+
+      const id = `${modalMode}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const meta = modalMode === 'file' ? getLanguageMeta(val) : null;
+      const initialTemplate =
+        modalMode === 'file' ? getBoilerplateForFilename(val) : '';
+      const node: FileNode = {
+        id,
+        name: val,
+        type: modalMode,
+        parentId: null,
+        language: meta?.supportedLanguage,
+        updatedAt: new Date().toISOString(),
+        ownerId: localUser.userId,
+        ownerName: localUser.name,
+        removedUserIds: [],
+      };
+
+      try {
+        await apiFetch(`/api/projects/${encodeURIComponent(targetId)}/files`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            node,
+            ...(modalMode === 'file' ? { content: initialTemplate } : {}),
+          }),
+        });
+      } catch {
+        // Fall back to in-memory creation when offline
+        createNode(val, modalMode, null);
       }
     }
 
@@ -189,6 +250,7 @@ export function WorkspaceWelcomePage() {
       return next;
     });
     setModalOpen(false);
+    navigate(`/workspace/${encodeURIComponent(targetId)}`);
   };
 
   const handleSignOut = async () => {

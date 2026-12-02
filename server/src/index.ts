@@ -8,6 +8,7 @@ import type { HealthResponse } from '@devsync/shared';
 import { attachTerminalServer } from './collab/terminalServer.js';
 import { attachYjsServer } from './collab/yjsServer.js';
 import { connectDatabase, isDatabaseConnected } from './db/connect.js';
+import { registerAiRoutes } from './routes/ai.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerExecuteRoutes } from './routes/execute.js';
 import { registerProjectRoutes } from './routes/projects.js';
@@ -48,6 +49,7 @@ await app.register(cors, {
 await app.register(cookie);
 
 await connectDatabase();
+await registerAiRoutes(app);
 await registerAuthRoutes(app);
 await registerProjectRoutes(app);
 await registerExecuteRoutes(app);

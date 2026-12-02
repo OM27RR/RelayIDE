@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import type {
+  AiActionMode,
+  AiChatMessage,
+  AiChatResponse,
   CollaboratorRole,
   ExecutionRecord,
   FileNode,
@@ -25,7 +28,7 @@ import {
   getFilePath,
   getLanguageMeta,
 } from '@/utils/languageMeta';
-import { apiFetch } from '@/utils/apiClient';
+import { apiFetch, getStoredAuthToken } from '@/utils/apiClient';
 
 export type ActivityTab = 'explorer' | 'search' | 'collaborators' | 'ai';
 export type BottomTab = 'output' | 'terminal' | 'history';
@@ -86,11 +89,22 @@ interface WorkspaceState {
   shareModalOpen: boolean;
   quickOpenVisible: boolean;
   removalNotice: string | null;
+  dbFilesLoadedFor: string | null;
   yjsBridge: WorkspaceYjsBridge | null;
   jumpToLineHandler: ((line: number) => void) | null;
+  selectedCode: string;
+  applyEditorCodeHandler:
+    | ((code: string, mode: 'replaceSelection' | 'replaceFile') => void)
+    | null;
+  aiMessages: AiChatMessage[];
+  aiLoading: boolean;
+  aiError: string | null;
+  aiModel: string;
 
   setLocalUser: (patch: Partial<LocalCollabUser>) => void;
   setProjectContext: (projectId: string) => void;
+  loadProjectWorkspace: (projectId: string) => Promise<void>;
+  flushPendingSaves: () => Promise<void>;
   joinWorkspace: (name: string, color?: string) => void;
   setIdentityPromptOpen: (open: boolean) => void;
   setCollabStatus: (status: CollabConnectionStatus) => void;
@@ -128,6 +142,13 @@ interface WorkspaceState {
   setShareModalOpen: (open: boolean) => void;
   setQuickOpenVisible: (open: boolean) => void;
   inviteCollaborator: (email: string, role: CollaboratorRole) => void;
+  setSelectedCode: (code: string) => void;
+  setApplyEditorCodeHandler: (
+    handler: ((code: string, mode: 'replaceSelection' | 'replaceFile') => void) | null,
+  ) => void;
+  applyAiCodeToEditor: (code: string) => void;
+  sendAiPrompt: (prompt: string, mode?: AiActionMode) => Promise<void>;
+  clearAiMessages: () => void;
 }
 
 function collectDescendantIds(rootId: string, files: FileNode[]): Set<string> {
@@ -148,6 +169,132 @@ function collectDescendantIds(rootId: string, files: FileNode[]): Set<string> {
 function executionStorageKey(projectId: string): string {
   return `devsync:executions:${projectId}`;
 }
+
+function workspaceStorageKey(projectId: string): string {
+  return `devsync:workspace:${projectId}`;
+}
+
+function readCachedWorkspace(
+  projectId: string,
+): { files: FileNode[]; fileContents: Record<string, string> } | null {
+  try {
+    const raw = window.localStorage.getItem(workspaceStorageKey(projectId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      files?: FileNode[];
+      fileContents?: Record<string, string>;
+    };
+    if (!Array.isArray(parsed.files)) return null;
+    return {
+      files: parsed.files,
+      fileContents:
+        parsed.fileContents && typeof parsed.fileContents === 'object'
+          ? parsed.fileContents
+          : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedWorkspace(
+  projectId: string,
+  files: FileNode[],
+  fileContents: Record<string, string>,
+): void {
+  try {
+    window.localStorage.setItem(
+      workspaceStorageKey(projectId),
+      JSON.stringify({ files, fileContents }),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+const contentSaveTimers = new Map<string, number>();
+const pendingContentPayloads = new Map<
+  string,
+  { projectId: string; fileId: string; content: string }
+>();
+const deletedNodeIds = new Set<string>();
+
+function persistNodeToServer(
+  projectId: string,
+  node: FileNode,
+  content?: string,
+): void {
+  if (!getStoredAuthToken()) return;
+  void apiFetch(`/api/projects/${encodeURIComponent(projectId)}/files`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      node,
+      ...(content !== undefined ? { content } : {}),
+    }),
+  }).catch(() => {
+    // Keep local/Yjs state if offline or project is guest-only
+  });
+}
+
+function deleteNodeFromServer(projectId: string, nodeId: string): void {
+  if (!getStoredAuthToken()) return;
+  void apiFetch(
+    `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(nodeId)}`,
+    { method: 'DELETE' },
+  ).catch(() => {
+    // Keep local/Yjs state if offline
+  });
+}
+
+async function flushContentKey(key: string): Promise<void> {
+  const timer = contentSaveTimers.get(key);
+  if (timer !== undefined) {
+    window.clearTimeout(timer);
+    contentSaveTimers.delete(key);
+  }
+  const payload = pendingContentPayloads.get(key);
+  if (!payload) return;
+  pendingContentPayloads.delete(key);
+  if (!getStoredAuthToken()) return;
+  try {
+    await apiFetch(
+      `/api/projects/${encodeURIComponent(payload.projectId)}/files/${encodeURIComponent(payload.fileId)}/content`,
+      {
+        method: 'PATCH',
+        keepalive: true,
+        body: JSON.stringify({ content: payload.content }),
+      },
+    );
+  } catch {
+    // Keep local cache if offline
+  }
+}
+
+function scheduleContentSave(
+  projectId: string,
+  fileId: string,
+  content: string,
+): void {
+  if (!getStoredAuthToken()) return;
+  const key = `${projectId}:${fileId}`;
+  pendingContentPayloads.set(key, { projectId, fileId, content });
+  const prevTimer = contentSaveTimers.get(key);
+  if (prevTimer !== undefined) {
+    window.clearTimeout(prevTimer);
+  }
+  const timer = window.setTimeout(() => {
+    void flushContentKey(key);
+  }, 600);
+  contentSaveTimers.set(key, timer);
+}
+
+const DEFAULT_WELCOME_AI_MESSAGE: AiChatMessage = {
+  id: 'ai-welcome',
+  role: 'assistant',
+  content:
+    'Ask anything about your active file, highlight a snippet to refactor it, or click **Fix Error** to debug your latest execution output.',
+  createdAt: new Date().toISOString(),
+};
 
 function readCachedExecutions(projectId: string): ExecutionRecord[] {
   try {
@@ -213,8 +360,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   shareModalOpen: false,
   quickOpenVisible: false,
   removalNotice: null,
+  dbFilesLoadedFor: null,
   yjsBridge: null,
   jumpToLineHandler: null,
+  selectedCode: '',
+  applyEditorCodeHandler: null,
+  aiMessages: [DEFAULT_WELCOME_AI_MESSAGE],
+  aiLoading: false,
+  aiError: null,
+  aiModel: 'gpt-4o-mini',
 
   setLocalUser: (patch) => {
     const nextUser: LocalCollabUser = { ...get().localUser, ...patch };
@@ -222,26 +376,178 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ localUser: nextUser, hasJoined: true });
   },
 
+  flushPendingSaves: async () => {
+    const keys = Array.from(pendingContentPayloads.keys());
+    await Promise.all(keys.map((key) => flushContentKey(key)));
+  },
+
   setProjectContext: (nextProjectId) => {
     const cleanId = nextProjectId.trim();
     if (!cleanId || cleanId === get().projectId) return;
+    void get().flushPendingSaves();
+    deletedNodeIds.clear();
+    const cached = readCachedWorkspace(cleanId);
+    const cachedFiles = cached?.files ?? [];
+    const cachedContents = cached?.fileContents ?? {};
+    const firstFile = cachedFiles.find((f) => f.type === 'file') ?? null;
     const nextName =
       cleanId === INITIAL_PROJECT.id ? INITIAL_PROJECT.name : cleanId;
     set({
       projectId: cleanId,
       projectName: nextName,
-      files: [],
-      fileContents: {},
+      files: cachedFiles,
+      fileContents: cachedContents,
       pendingTemplates: {},
-      expandedFolderIds: [],
-      openTabIds: [],
-      activeFileId: null,
+      expandedFolderIds: cachedFiles
+        .filter((f) => f.type === 'folder' && f.parentId === null)
+        .map((f) => f.id),
+      openTabIds: firstFile ? [firstFile.id] : [],
+      activeFileId: firstFile ? firstFile.id : null,
       diagnosticCount: 0,
       firstErrorLine: null,
       removalNotice: null,
+      dbFilesLoadedFor: null,
       executions: readCachedExecutions(cleanId),
       activeExecutionId: null,
+      aiMessages: [DEFAULT_WELCOME_AI_MESSAGE],
+      aiError: null,
     });
+  },
+
+  loadProjectWorkspace: async (targetProjectId) => {
+    const cleanId = targetProjectId.trim();
+    if (!cleanId || !getStoredAuthToken()) return;
+
+    try {
+      const meRes = await apiFetch<{
+        user: { id: string; name: string; email: string; avatarColor: string };
+      }>('/api/auth/me');
+      if (get().projectId !== cleanId) return;
+      if (meRes.user?.id) {
+        const authUserIdentity: LocalCollabUser = {
+          userId: meRes.user.id,
+          name: meRes.user.name || meRes.user.email,
+          color: meRes.user.avatarColor || '#6366F1',
+        };
+        saveLocalUser(authUserIdentity);
+        set({
+          localUser: authUserIdentity,
+          hasJoined: true,
+          identityPromptOpen: false,
+        });
+      }
+    } catch {
+      // Keep local identity if /api/auth/me fails
+    }
+
+    try {
+      const projRes = await apiFetch<{
+        project: {
+          slug: string;
+          name: string;
+          ownerId: string;
+          ownerEmail?: string;
+          collaborators?: ProjectCollaborator[];
+        };
+      }>(`/api/projects/${encodeURIComponent(cleanId)}`);
+      if (get().projectId !== cleanId) return;
+      if (projRes.project) {
+        const myId = get().localUser.userId;
+        const myCollab = projRes.project.collaborators?.find(
+          (c) => c.userId === myId,
+        );
+        const derivedRole: CollaboratorRole =
+          projRes.project.ownerId === myId ? 'owner' : myCollab?.role ?? 'owner';
+        set({
+          projectName: projRes.project.name || cleanId,
+          collaborators: projRes.project.collaborators ?? get().collaborators,
+          role: derivedRole,
+        });
+      }
+    } catch {
+      // Project may be local-only or offline
+    }
+
+    try {
+      const filesRes = await apiFetch<{
+        files: FileNode[];
+        fileContents: Record<string, string>;
+      }>(`/api/projects/${encodeURIComponent(cleanId)}/files`);
+      if (get().projectId !== cleanId) return;
+
+      const dbFiles = Array.isArray(filesRes.files) ? filesRes.files : [];
+      const dbContents =
+        filesRes.fileContents && typeof filesRes.fileContents === 'object'
+          ? filesRes.fileContents
+          : {};
+
+      const currentState = get();
+      // Merge DB files with any in-memory files added during this load window
+      const byId = new Map<string, FileNode>();
+      for (const f of dbFiles) {
+        if (!deletedNodeIds.has(f.id)) byId.set(f.id, f);
+      }
+      for (const f of currentState.files) {
+        if (!deletedNodeIds.has(f.id) && !byId.has(f.id)) {
+          byId.set(f.id, f);
+        }
+      }
+      const mergedFiles = Array.from(byId.values());
+      const mergedContents: Record<string, string> = {
+        ...dbContents,
+        ...currentState.fileContents,
+      };
+      // Prefer non-empty DB content over empty placeholder if local hasn't edited yet
+      for (const [fid, val] of Object.entries(dbContents)) {
+        if (!(fid in currentState.fileContents) || currentState.fileContents[fid] === '') {
+          mergedContents[fid] = val;
+        }
+      }
+
+      const myId = currentState.localUser.userId;
+      const visibleFiles = mergedFiles.filter(
+        (f) => f.type === 'file' && !f.removedUserIds?.includes(myId),
+      );
+      const validOpenTabs = currentState.openTabIds.filter((id) =>
+        visibleFiles.some((f) => f.id === id),
+      );
+      const nextTabs =
+        validOpenTabs.length > 0
+          ? validOpenTabs
+          : visibleFiles[0]
+            ? [visibleFiles[0].id]
+            : [];
+      const nextActive =
+        currentState.activeFileId &&
+        visibleFiles.some((f) => f.id === currentState.activeFileId)
+          ? currentState.activeFileId
+          : nextTabs[0] ?? null;
+
+      writeCachedWorkspace(cleanId, mergedFiles, mergedContents);
+
+      set({
+        files: mergedFiles,
+        fileContents: mergedContents,
+        dbFilesLoadedFor: cleanId,
+        expandedFolderIds: Array.from(
+          new Set([
+            ...currentState.expandedFolderIds,
+            ...mergedFiles
+              .filter((f) => f.type === 'folder' && f.parentId === null)
+              .map((f) => f.id),
+          ]),
+        ),
+        openTabIds: nextTabs,
+        activeFileId: nextActive,
+      });
+
+      const bridge = get().yjsBridge;
+      if (bridge) {
+        mergedFiles.forEach((node) => bridge.upsertFile(node));
+      }
+    } catch {
+      // Keep local/Yjs files when backend is unavailable
+    }
   },
 
   joinWorkspace: (name, color) => {
@@ -278,37 +584,62 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   setYjsBridge: (yjsBridge) => set({ yjsBridge }),
 
-  setFilesFromYjs: (nextFiles) =>
-    set((state) => {
-      const myId = state.localUser.userId;
+  setFilesFromYjs: (nextFiles) => {
+    const state = get();
+    if (
+      nextFiles.length === 0 &&
+      state.files.length > 0 &&
+      state.dbFilesLoadedFor === state.projectId
+    ) {
+      state.yjsBridge && state.files.forEach((f) => state.yjsBridge?.upsertFile(f));
+      return;
+    }
+
+    const filteredIncoming = nextFiles.filter((f) => !deletedNodeIds.has(f.id));
+    set((prev) => {
+      const myId = prev.localUser.userId;
+      const byId = new Map<string, FileNode>();
+      if (prev.dbFilesLoadedFor === prev.projectId) {
+        for (const f of prev.files) {
+          if (!deletedNodeIds.has(f.id)) byId.set(f.id, f);
+        }
+      }
+      for (const f of filteredIncoming) {
+        byId.set(f.id, f);
+      }
+      const merged = Array.from(byId.values());
+
       const accessibleIds = new Set(
-        nextFiles
+        merged
           .filter((f) => !f.removedUserIds?.includes(myId))
           .map((f) => f.id),
       );
-      const removedActiveFile = state.activeFileId
-        ? nextFiles.find(
-            (f) => f.id === state.activeFileId && f.removedUserIds?.includes(myId),
+      const removedActiveFile = prev.activeFileId
+        ? merged.find(
+            (f) => f.id === prev.activeFileId && f.removedUserIds?.includes(myId),
           )
         : undefined;
 
-      const nextTabs = state.openTabIds.filter((id) => accessibleIds.has(id));
+      const nextTabs = prev.openTabIds.filter((id) => accessibleIds.has(id));
       const nextActive =
-        state.activeFileId && accessibleIds.has(state.activeFileId)
-          ? state.activeFileId
+        prev.activeFileId && accessibleIds.has(prev.activeFileId)
+          ? prev.activeFileId
           : nextTabs[0] ?? null;
 
+      writeCachedWorkspace(prev.projectId, merged, prev.fileContents);
+
       return {
-        files: nextFiles,
+        files: merged,
         openTabIds: nextTabs,
         activeFileId: nextActive,
         removalNotice: removedActiveFile
           ? `You were removed from "${removedActiveFile.name}" by ${
               removedActiveFile.ownerName || 'the file owner'
             }.`
-          : state.removalNotice,
+          : prev.removalNotice,
       };
-    }),
+    });
+  },
 
   removeMemberFromFile: (fileId, targetUserId) => {
     const { files, localUser, yjsBridge } = get();
@@ -326,6 +657,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
 
     yjsBridge?.upsertFile(updated);
+    persistNodeToServer(get().projectId, updated);
     set((state) => ({
       files: state.files.map((f) => (f.id === fileId ? updated : f)),
     }));
@@ -343,6 +675,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
 
     yjsBridge?.upsertFile(updated);
+    persistNodeToServer(get().projectId, updated);
     set((state) => ({
       files: state.files.map((f) => (f.id === fileId ? updated : f)),
     }));
@@ -362,6 +695,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
 
     yjsBridge?.upsertFile(updated);
+    persistNodeToServer(get().projectId, updated);
     set((state) => ({
       files: state.files.map((f) => (f.id === fileId ? updated : f)),
     }));
@@ -421,10 +755,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }),
 
   updateFileContent: (fileId, content) => {
-    set((state) => ({
-      fileContents: { ...state.fileContents, [fileId]: content },
-      saveStatus: 'saving',
-    }));
+    const { projectId, files } = get();
+    set((state) => {
+      const nextContents = { ...state.fileContents, [fileId]: content };
+      writeCachedWorkspace(projectId, files, nextContents);
+      return {
+        fileContents: nextContents,
+        saveStatus: 'saving',
+      };
+    });
+    scheduleContentSave(projectId, fileId, content);
     window.setTimeout(() => {
       set({ saveStatus: 'saved' });
     }, 250);
@@ -441,7 +781,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   createNode: (rawName, type, parentId) => {
     const name = rawName.trim();
-    const { role, localUser } = get();
+    const { role, localUser, projectId } = get();
     if (!name || role === 'viewer') return;
     const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
@@ -459,30 +799,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       removedUserIds: [],
     };
 
+    deletedNodeIds.delete(id);
     get().yjsBridge?.upsertFile(newNode);
+    persistNodeToServer(
+      projectId,
+      newNode,
+      type === 'file' ? initialTemplate : undefined,
+    );
 
-    set((state) => ({
-      files: state.files.some((f) => f.id === id) ? state.files : [...state.files, newNode],
-      fileContents:
+    set((state) => {
+      const nextFiles = state.files.some((f) => f.id === id)
+        ? state.files
+        : [...state.files, newNode];
+      const nextContents =
         type === 'file'
           ? { ...state.fileContents, [id]: initialTemplate }
-          : state.fileContents,
-      pendingTemplates:
-        type === 'file' && initialTemplate
-          ? { ...state.pendingTemplates, [id]: initialTemplate }
-          : state.pendingTemplates,
-      expandedFolderIds:
-        parentId && !state.expandedFolderIds.includes(parentId)
-          ? [...state.expandedFolderIds, parentId]
-          : state.expandedFolderIds,
-      openTabIds: type === 'file' ? [...state.openTabIds, id] : state.openTabIds,
-      activeFileId: type === 'file' ? id : state.activeFileId,
-    }));
+          : state.fileContents;
+      writeCachedWorkspace(projectId, nextFiles, nextContents);
+      return {
+        files: nextFiles,
+        fileContents: nextContents,
+        pendingTemplates:
+          type === 'file' && initialTemplate
+            ? { ...state.pendingTemplates, [id]: initialTemplate }
+            : state.pendingTemplates,
+        expandedFolderIds:
+          parentId && !state.expandedFolderIds.includes(parentId)
+            ? [...state.expandedFolderIds, parentId]
+            : state.expandedFolderIds,
+        openTabIds: type === 'file' ? [...state.openTabIds, id] : state.openTabIds,
+        activeFileId: type === 'file' ? id : state.activeFileId,
+      };
+    });
   },
 
   renameNode: (nodeId, rawNewName) => {
     const clean = rawNewName.trim();
-    const { role, files, yjsBridge } = get();
+    const { role, files, yjsBridge, projectId } = get();
     if (!clean || role === 'viewer') return;
     const target = files.find((f) => f.id === nodeId);
     if (!target || target.name === clean) return;
@@ -496,33 +849,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
 
     yjsBridge?.upsertFile(updated);
-    set((state) => ({
-      files: state.files.map((f) => (f.id === nodeId ? updated : f)),
-    }));
+    persistNodeToServer(projectId, updated);
+    set((state) => {
+      const nextFiles = state.files.map((f) => (f.id === nodeId ? updated : f));
+      writeCachedWorkspace(projectId, nextFiles, state.fileContents);
+      return { files: nextFiles };
+    });
   },
 
   flashSaved: () => {
     set({ saveStatus: 'saving' });
-    window.setTimeout(() => {
-      set({ saveStatus: 'saved' });
-    }, 200);
+    void get().flushPendingSaves().finally(() => {
+      window.setTimeout(() => {
+        set({ saveStatus: 'saved' });
+      }, 200);
+    });
   },
 
   deleteNode: (nodeId) => {
     if (get().role === 'viewer') return;
-    const removed = collectDescendantIds(nodeId, get().files);
-    get().yjsBridge?.deleteFiles(Array.from(removed));
+    const { projectId, files, yjsBridge } = get();
+    const removed = collectDescendantIds(nodeId, files);
+    removed.forEach((id) => deletedNodeIds.add(id));
+    yjsBridge?.deleteFiles(Array.from(removed));
+    deleteNodeFromServer(projectId, nodeId);
 
     set((state) => {
       const nextTabs = state.openTabIds.filter((id) => !removed.has(id));
       const nextContents = { ...state.fileContents };
       removed.forEach((id) => delete nextContents[id]);
+      const nextFiles = state.files.filter((f) => !removed.has(f.id));
       const nextActive =
         state.activeFileId && removed.has(state.activeFileId)
           ? nextTabs[0] ?? null
           : state.activeFileId;
+      writeCachedWorkspace(projectId, nextFiles, nextContents);
       return {
-        files: state.files.filter((f) => !removed.has(f.id)),
+        files: nextFiles,
         fileContents: nextContents,
         openTabIds: nextTabs,
         activeFileId: nextActive,
@@ -675,5 +1038,113 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }).catch(() => {
       // Keep local collaborator update when unauthenticated or offline
     });
+  },
+
+  setSelectedCode: (selectedCode) => set({ selectedCode }),
+
+  setApplyEditorCodeHandler: (applyEditorCodeHandler) =>
+    set({ applyEditorCodeHandler }),
+
+  applyAiCodeToEditor: (code) => {
+    const { role, applyEditorCodeHandler, selectedCode } = get();
+    if (role === 'viewer' || !applyEditorCodeHandler) return;
+    applyEditorCodeHandler(
+      code,
+      selectedCode.trim().length > 0 ? 'replaceSelection' : 'replaceFile',
+    );
+  },
+
+  clearAiMessages: () =>
+    set({ aiMessages: [DEFAULT_WELCOME_AI_MESSAGE], aiError: null }),
+
+  sendAiPrompt: async (rawPrompt, mode = 'chat') => {
+    const {
+      aiLoading,
+      aiMessages,
+      projectId,
+      files,
+      activeFileId,
+      fileContents,
+      selectedCode,
+      executions,
+      activeExecutionId,
+    } = get();
+    if (aiLoading) return;
+
+    const modeDefaultPrompts: Record<AiActionMode, string> = {
+      chat: rawPrompt.trim(),
+      explain: 'Explain what the active code does step by step.',
+      fix: 'Diagnose and fix the issue or error in the active code.',
+      refactor: 'Refactor this code for clarity, safety, and clean structure.',
+      tests: 'Write unit tests or test cases for the active code.',
+    };
+
+    const userText = rawPrompt.trim() || modeDefaultPrompts[mode];
+    if (!userText) return;
+
+    const activeFile = files.find((f) => f.id === activeFileId) ?? null;
+    const latestExec =
+      executions.find((e) => e.id === activeExecutionId) ?? executions[0] ?? null;
+    const lastError =
+      latestExec && (latestExec.exitCode !== 0 || latestExec.stderr)
+        ? latestExec.stderr || `Exit code ${latestExec.exitCode}`
+        : undefined;
+
+    const userMsg: AiChatMessage = {
+      id: `ai-user-${Date.now()}`,
+      role: 'user',
+      content: userText,
+      createdAt: new Date().toISOString(),
+    };
+
+    const history = aiMessages
+      .filter((m) => m.id !== 'ai-welcome')
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    set({
+      aiMessages: [...aiMessages, userMsg],
+      aiLoading: true,
+      aiError: null,
+    });
+
+    try {
+      const res = await apiFetch<AiChatResponse>('/api/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode,
+          prompt: userText,
+          history,
+          context: {
+            projectId,
+            filePath: activeFile ? getFilePath(activeFile.id, files) : undefined,
+            language: activeFile ? getLanguageMeta(activeFile.name).displayName : undefined,
+            fileContent: activeFile ? (fileContents[activeFile.id] ?? '') : undefined,
+            selectedCode: selectedCode || undefined,
+            lastError,
+          },
+        }),
+      });
+
+      const assistantMsg: AiChatMessage = {
+        id: `ai-assistant-${Date.now()}`,
+        role: 'assistant',
+        content: res.reply,
+        createdAt: new Date().toISOString(),
+      };
+
+      set((state) => ({
+        aiMessages: [...state.aiMessages, assistantMsg],
+        aiLoading: false,
+        aiModel: res.model || state.aiModel,
+      }));
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'AI assistant request failed.';
+      set({
+        aiLoading: false,
+        aiError: message,
+      });
+    }
   },
 }));

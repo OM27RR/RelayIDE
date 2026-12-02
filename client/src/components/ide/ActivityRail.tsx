@@ -5,7 +5,7 @@ const ITEMS: Array<{ id: ActivityTab; label: string; icon: typeof Files }> = [
   { id: 'explorer', label: 'Explorer', icon: Files },
   { id: 'search', label: 'Search Files', icon: Search },
   { id: 'collaborators', label: 'Collaborators', icon: Users },
-  { id: 'ai', label: 'AI Assistant (Stage 3)', icon: Sparkles },
+  { id: 'ai', label: 'AI Assistant (Ctrl+I)', icon: Sparkles },
 ];
 
 export function ActivityRail() {

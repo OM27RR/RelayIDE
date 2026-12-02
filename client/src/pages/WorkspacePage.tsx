@@ -18,9 +18,12 @@ export function WorkspacePage() {
   const { projectId } = useParams<{ projectId?: string }>();
   const activeProjectId = useWorkspaceStore((s) => s.projectId);
   const setProjectContext = useWorkspaceStore((s) => s.setProjectContext);
+  const loadProjectWorkspace = useWorkspaceStore((s) => s.loadProjectWorkspace);
+  const flushPendingSaves = useWorkspaceStore((s) => s.flushPendingSaves);
   const loadExecutions = useWorkspaceStore((s) => s.loadExecutions);
   const runActiveFile = useWorkspaceStore((s) => s.runActiveFile);
   const flashSaved = useWorkspaceStore((s) => s.flashSaved);
+  const setActivityTab = useWorkspaceStore((s) => s.setActivityTab);
 
   useEffect(() => {
     if (projectId) {
@@ -29,8 +32,22 @@ export function WorkspacePage() {
   }, [projectId, setProjectContext]);
 
   useEffect(() => {
+    void loadProjectWorkspace(activeProjectId);
     void loadExecutions(activeProjectId);
-  }, [activeProjectId, loadExecutions]);
+  }, [activeProjectId, loadProjectWorkspace, loadExecutions]);
+
+  useEffect(() => {
+    const onUnload = () => {
+      void flushPendingSaves();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', onUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('pagehide', onUnload);
+      void flushPendingSaves();
+    };
+  }, [flushPendingSaves]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -41,11 +58,14 @@ export function WorkspacePage() {
       } else if (e.key.toLowerCase() === 's') {
         e.preventDefault();
         flashSaved();
+      } else if (e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        setActivityTab('ai');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [runActiveFile, flashSaved]);
+  }, [runActiveFile, flashSaved, setActivityTab]);
 
   useWorkspaceSync();
   const removalNotice = useWorkspaceStore((s) => s.removalNotice);

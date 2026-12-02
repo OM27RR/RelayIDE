@@ -70,3 +70,39 @@ export interface HealthResponse {
   timestamp: string;
   database?: 'connected' | 'disconnected';
 }
+
+export type AiActionMode = 'chat' | 'explain' | 'fix' | 'refactor' | 'tests';
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+}
+
+export interface AiChatContext {
+  projectId?: string;
+  filePath?: string;
+  language?: string;
+  fileContent?: string;
+  selectedCode?: string;
+  lastError?: string;
+}
+
+export interface AiChatRequest {
+  mode: AiActionMode;
+  prompt: string;
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  context?: AiChatContext;
+}
+
+export interface AiChatResponse {
+  reply: string;
+  model: string;
+}
+
+export interface AiStatusResponse {
+  configured: boolean;
+  provider: 'openai';
+  model: string;
+}
