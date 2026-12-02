@@ -30,11 +30,15 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
   const role = useWorkspaceStore((s) => s.role);
   const toggleFolder = useWorkspaceStore((s) => s.toggleFolder);
   const openFile = useWorkspaceStore((s) => s.openFile);
+  const createNode = useWorkspaceStore((s) => s.createNode);
   const renameNode = useWorkspaceStore((s) => s.renameNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(node.name);
+  const [creatingChildType, setCreatingChildType] =
+    useState<FileNodeType | null>(null);
+  const [childDraftName, setChildDraftName] = useState('');
 
   const isFolder = node.type === 'folder';
   const isExpanded = expandedFolderIds.includes(node.id);
@@ -51,6 +55,23 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
       )
     : [];
   const meta = !isFolder ? getLanguageMeta(node.name) : null;
+
+  const startChildCreate = (type: FileNodeType) => {
+    if (role === 'viewer') return;
+    if (!isExpanded) {
+      toggleFolder(node.id);
+    }
+    setCreatingChildType(type);
+    setChildDraftName('');
+  };
+
+  const submitChildDraft = () => {
+    if (creatingChildType && childDraftName.trim()) {
+      createNode(childDraftName, creatingChildType, node.id);
+    }
+    setCreatingChildType(null);
+    setChildDraftName('');
+  };
 
   return (
     <div>
@@ -124,20 +145,80 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
           )}
         </div>
 
-        {canDelete && (
-          <button
-            type="button"
-            title={`Delete ${node.name}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              deleteNode(node.id);
-            }}
-            className="opacity-0 group-hover:opacity-100 p-0.5 text-[#9AA0A6] hover:text-[#F28B82] transition-opacity cursor-pointer"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
-        )}
+        <div className="flex items-center gap-0.5 shrink-0">
+          {isFolder && role !== 'viewer' && (
+            <>
+              <button
+                type="button"
+                title={`New file inside ${node.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  startChildCreate('file');
+                }}
+                className="opacity-70 group-hover:opacity-100 p-0.5 text-[#9AA0A6] hover:text-[#E8EAED] transition-opacity cursor-pointer"
+              >
+                <FilePlus2 className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                title={`New folder inside ${node.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  startChildCreate('folder');
+                }}
+                className="opacity-70 group-hover:opacity-100 p-0.5 text-[#9AA0A6] hover:text-[#E8EAED] transition-opacity cursor-pointer"
+              >
+                <FolderPlus className="w-3 h-3" />
+              </button>
+            </>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              title={`Delete ${node.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                deleteNode(node.id);
+              }}
+              className="opacity-0 group-hover:opacity-100 p-0.5 text-[#9AA0A6] hover:text-[#F28B82] transition-opacity cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
+        </div>
       </div>
+
+      {isFolder && isExpanded && creatingChildType && (
+        <div
+          style={{ paddingLeft: `${(depth + 1) * 14 + 10}px` }}
+          className="pr-2 py-1"
+        >
+          <input
+            autoFocus
+            value={childDraftName}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setChildDraftName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                submitChildDraft();
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setCreatingChildType(null);
+              }
+            }}
+            onBlur={submitChildDraft}
+            placeholder={
+              creatingChildType === 'file'
+                ? `File in ${node.name}...`
+                : `Folder in ${node.name}...`
+            }
+            className="w-full px-2 py-0.5 rounded bg-[#28292C] border border-[#F1F3F4] text-xs text-[#E8EAED] outline-none font-mono"
+          />
+        </div>
+      )}
 
       {isFolder &&
         isExpanded &&
@@ -204,7 +285,7 @@ export function FileExplorer() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  title="New File"
+                  title="New File (root / outside folders)"
                   onClick={() => {
                     setCreatingType('file');
                     setDraftName('');
@@ -215,7 +296,7 @@ export function FileExplorer() {
                 </button>
                 <button
                   type="button"
-                  title="New Folder"
+                  title="New Folder (root)"
                   onClick={() => {
                     setCreatingType('folder');
                     setDraftName('');

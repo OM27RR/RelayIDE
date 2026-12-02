@@ -41,7 +41,14 @@ export function CodeEditor() {
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
-  const ytextRef = useRef<{ fileId: string; ydoc: Y.Doc; ytext: Y.Text } | null>(null);
+  const ytextRef = useRef<{
+    fileId: string;
+    ydoc: Y.Doc;
+    ytext: Y.Text;
+    ymeta: Y.Map<boolean>;
+    idbSynced: boolean;
+    providerSynced: boolean;
+  } | null>(null);
   const [editorReady, setEditorReady] = useState(false);
 
   const activeFile = files.find((f) => f.id === activeFileId) ?? null;
@@ -168,7 +175,16 @@ export function CodeEditor() {
     const ydoc = new Y.Doc();
     const idbPersistence = new IndexeddbPersistence(`editor-${room}`, ydoc);
     const ytext = ydoc.getText('monaco');
-    ytextRef.current = { fileId: activeFile.id, ydoc, ytext };
+    const ymeta = ydoc.getMap<boolean>('meta');
+    const docState = {
+      fileId: activeFile.id,
+      ydoc,
+      ytext,
+      ymeta,
+      idbSynced: false,
+      providerSynced: false,
+    };
+    ytextRef.current = docState;
 
     const provider = new WebsocketProvider(getYjsWsUrl(), room, ydoc);
     providerRef.current = provider;
@@ -220,43 +236,56 @@ export function CodeEditor() {
 
     let idleTimer: number | undefined;
 
-    let idbSynced = false;
     let seedApplied = false;
-    const applyPendingTemplateIfEmpty = () => {
+    const applyPendingTemplateIfCreator = () => {
       if (seedApplied) return;
       const store = useWorkspaceStore.getState();
       const pending = store.pendingTemplates[activeFile.id];
-      const persisted = store.fileContents[activeFile.id];
-      const initialContent = pending ?? persisted;
-      if (!initialContent) return;
+      if (!pending) return;
       seedApplied = true;
-      if (pending) {
-        store.consumePendingTemplate(activeFile.id);
-      }
-      if (ytext.length === 0) {
+      store.consumePendingTemplate(activeFile.id);
+      if (ytext.length === 0 && !ymeta.get('seeded')) {
         ydoc.transact(() => {
-          if (ytext.length === 0) {
-            ytext.insert(0, initialContent);
+          if (ytext.length === 0 && !ymeta.get('seeded')) {
+            ymeta.set('seeded', true);
+            ytext.insert(0, pending);
+          }
+        });
+      }
+    };
+
+    const hydrateFromDbIfServerEmpty = () => {
+      if (!docState.idbSynced || !docState.providerSynced) return;
+      const store = useWorkspaceStore.getState();
+      const persisted = store.fileContents[activeFile.id];
+      if (!persisted) return;
+      if (ytext.length === 0 && !ymeta.get('seeded')) {
+        ydoc.transact(() => {
+          if (ytext.length === 0 && !ymeta.get('seeded')) {
+            ymeta.set('seeded', true);
+            ytext.insert(0, persisted);
           }
         });
       }
     };
 
     idbPersistence.once('synced', () => {
-      idbSynced = true;
+      docState.idbSynced = true;
       if (ytext.length > 0) {
         updateFileContent(activeFile.id, ytext.toString());
       } else {
-        applyPendingTemplateIfEmpty();
+        applyPendingTemplateIfCreator();
+        hydrateFromDbIfServerEmpty();
       }
     });
 
     const onSync = (isSynced: boolean) => {
       if (isSynced) {
+        docState.providerSynced = true;
         if (ytext.length > 0) {
           updateFileContent(activeFile.id, ytext.toString());
-        } else if (idbSynced) {
-          applyPendingTemplateIfEmpty();
+        } else {
+          hydrateFromDbIfServerEmpty();
         }
         runDiagnostics();
       }
@@ -342,9 +371,13 @@ export function CodeEditor() {
   useEffect(() => {
     const activeRef = ytextRef.current;
     if (!activeFile || !activeRef || activeRef.fileId !== activeFile.id) return;
-    if (!hydratedContent || activeRef.ytext.length > 0) return;
+    if (!activeRef.idbSynced || !activeRef.providerSynced) return;
+    if (!hydratedContent || activeRef.ytext.length > 0 || activeRef.ymeta.get('seeded')) {
+      return;
+    }
     activeRef.ydoc.transact(() => {
-      if (activeRef.ytext.length === 0) {
+      if (activeRef.ytext.length === 0 && !activeRef.ymeta.get('seeded')) {
+        activeRef.ymeta.set('seeded', true);
         activeRef.ytext.insert(0, hydratedContent);
       }
     });
