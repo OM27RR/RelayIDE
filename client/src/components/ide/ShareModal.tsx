@@ -22,6 +22,7 @@ export function ShareModal() {
   const localUser = useWorkspaceStore((s) => s.localUser);
   const projectName = useWorkspaceStore((s) => s.projectName);
   const role = useWorkspaceStore((s) => s.role);
+  const actualProjectRole = useWorkspaceStore((s) => s.actualProjectRole);
   const inviteCollaborator = useWorkspaceStore((s) => s.inviteCollaborator);
   const updateCollaboratorRole = useWorkspaceStore(
     (s) => s.updateCollaboratorRole,
@@ -46,9 +47,11 @@ export function ShareModal() {
 
   const activeFile = files.find((f) => f.id === activeFileId) ?? null;
   const isFileOwner = Boolean(
-    activeFile && activeFile.ownerId === localUser.userId,
+    activeFile &&
+      role !== 'viewer' &&
+      (role === 'owner' || activeFile.ownerId === localUser.userId),
   );
-  const canInvite = role === 'owner' || isFileOwner;
+  const canInvite = actualProjectRole === 'owner';
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -230,18 +233,19 @@ export function ShareModal() {
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span
-                          className={`px-2 py-0.5 rounded text-[11px] ${
-                            isPeerOwner
-                              ? 'bg-[#35363A] text-[#F1F3F4]'
+                          className={`px-2 py-0.5 rounded capitalize text-[11px] ${
+                            peer.role === 'owner'
+                              ? 'bg-[#35363A] text-[#F1F3F4] font-medium'
                               : 'bg-[#303134] text-[#BDC1C6]'
                           }`}
                         >
-                          {activeFile
-                            ? isPeerOwner
-                              ? 'Owner'
-                              : 'Member'
-                            : peer.role}
+                          {peer.role}
                         </span>
+                        {isPeerOwner && activeFile && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#28292C] border border-[#3C4043] text-[10px] text-[#9AA0A6]">
+                            File Owner
+                          </span>
+                        )}
 
                         {canRemove && activeFile && (
                           <button
@@ -298,7 +302,7 @@ export function ShareModal() {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {role === 'owner' && !isProjectOwner ? (
+                      {actualProjectRole === 'owner' && !isProjectOwner ? (
                         <>
                           <select
                             value={c.role}

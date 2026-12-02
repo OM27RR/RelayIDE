@@ -19,9 +19,19 @@ export function TerminalPane() {
   const wsRef = useRef<WebSocket | null>(null);
 
   const projectId = useWorkspaceStore((s) => s.projectId);
+  const role = useWorkspaceStore((s) => s.role);
   const bottomHeight = useWorkspaceStore((s) => s.bottomHeight);
   const bottomTab = useWorkspaceStore((s) => s.bottomTab);
   const bottomCollapsed = useWorkspaceStore((s) => s.bottomCollapsed);
+  const roleRef = useRef(role);
+  const warnedReadOnlyRef = useRef(false);
+
+  useEffect(() => {
+    roleRef.current = role;
+    if (role !== 'viewer') {
+      warnedReadOnlyRef.current = false;
+    }
+  }, [role]);
 
   const isVisible = bottomTab === 'terminal' && !bottomCollapsed;
 
@@ -102,6 +112,16 @@ export function TerminalPane() {
     };
 
     term.onData((data) => {
+      if (roleRef.current === 'viewer') {
+        if (!warnedReadOnlyRef.current) {
+          warnedReadOnlyRef.current = true;
+          term.writeln(
+            '\r\n\x1b[33mRead-only mode: Viewers cannot run commands in the terminal.\x1b[0m',
+          );
+        }
+        return;
+      }
+
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'input', data }));
         return;

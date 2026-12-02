@@ -142,4 +142,6 @@ export interface VoiceParticipant {
   color: string;
   muted: boolean;
   speaking: boolean;
+  isOwner?: boolean;
+  mutedByOwner?: boolean;
 }

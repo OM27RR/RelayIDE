@@ -1,5 +1,8 @@
 import type http from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
+import { isDatabaseConnected } from '../db/connect.js';
+import { ProjectModel } from '../models/Project.js';
+import { verifyAuthToken } from '../utils/auth.js';
 
 interface VoicePeerConnection {
   userId: string;
@@ -7,6 +10,8 @@ interface VoicePeerConnection {
   color: string;
   muted: boolean;
   speaking: boolean;
+  isOwner: boolean;
+  mutedByOwner: boolean;
   socket: WebSocket;
 }
 
@@ -20,6 +25,11 @@ type VoiceClientMessage =
       type: 'state';
       muted?: boolean;
       speaking?: boolean;
+    }
+  | {
+      type: 'moderate-mute';
+      targetUserId: string;
+      muted: boolean;
     };
 
 function sendJson(socket: WebSocket, payload: Record<string, unknown>): void {
@@ -35,12 +45,40 @@ function serializePeer(peer: VoicePeerConnection) {
     color: peer.color,
     muted: peer.muted,
     speaking: peer.speaking,
+    isOwner: peer.isOwner,
+    mutedByOwner: peer.mutedByOwner,
   };
+}
+
+async function resolveIsProjectOwner(
+  projectId: string,
+  userId: string,
+  email?: string,
+): Promise<boolean> {
+  if (!isDatabaseConnected()) return false;
+  try {
+    const project = await ProjectModel.findOne({ slug: projectId })
+      .select('ownerId ownerEmail collaborators')
+      .lean();
+    if (!project) return false;
+    const lowerEmail = email?.toLowerCase() || '';
+    if (project.ownerId === userId) return true;
+    if (lowerEmail && project.ownerEmail === lowerEmail) return true;
+    return Boolean(
+      project.collaborators?.some(
+        (c) =>
+          c.role === 'owner' &&
+          (c.userId === userId || (lowerEmail && c.email.toLowerCase() === lowerEmail)),
+      ),
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
  * WebSocket signaling server for real-time WebRTC peer-to-peer voice calls on /ws/voice.
- * Rooms are keyed by `projectId` and deduplicate peers by `userId`.
+ * Rooms are keyed by `projectId`, deduplicate peers by `userId`, and enforce owner-only muting.
  */
 export function attachVoiceServer(httpServer: http.Server): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true });
@@ -55,14 +93,26 @@ export function attachVoiceServer(httpServer: http.Server): WebSocketServer {
     });
   });
 
-  wss.on('connection', (conn, req) => {
+  wss.on('connection', async (conn, req) => {
     const parsedUrl = new URL(req.url || '/ws/voice', 'http://localhost');
     const projectId = parsedUrl.searchParams.get('projectId')?.trim() || 'devsync-workspace';
+    const rawToken = parsedUrl.searchParams.get('token')?.trim();
+    const verifiedUser = rawToken ? verifyAuthToken(rawToken) : null;
+
     const userId =
+      verifiedUser?.userId ||
       parsedUrl.searchParams.get('userId')?.trim() ||
       `voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const name = parsedUrl.searchParams.get('name')?.trim() || 'Collaborator';
+    const name =
+      verifiedUser?.name ||
+      parsedUrl.searchParams.get('name')?.trim() ||
+      'Collaborator';
     const color = parsedUrl.searchParams.get('color')?.trim() || '#6366F1';
+    const isOwner = verifiedUser
+      ? await resolveIsProjectOwner(projectId, verifiedUser.userId, verifiedUser.email)
+      : false;
+
+    if (conn.readyState !== WebSocket.OPEN) return;
 
     let room = rooms.get(projectId);
     if (!room) {
@@ -70,8 +120,8 @@ export function attachVoiceServer(httpServer: http.Server): WebSocketServer {
       rooms.set(projectId, room);
     }
 
-    // Close previous stale voice socket for the same userId if reconnecting
     const existing = room.get(userId);
+    const wasMutedByOwner = Boolean(existing?.mutedByOwner);
     if (existing && existing.socket !== conn) {
       try {
         existing.socket.close();
@@ -85,8 +135,10 @@ export function attachVoiceServer(httpServer: http.Server): WebSocketServer {
       userId,
       name,
       color,
-      muted: false,
+      muted: wasMutedByOwner,
       speaking: false,
+      isOwner,
+      mutedByOwner: wasMutedByOwner,
       socket: conn,
     };
     room.set(userId, peer);
@@ -99,8 +151,15 @@ export function attachVoiceServer(httpServer: http.Server): WebSocketServer {
       });
     };
 
-    // Notify everyone in room (including joiner) of current participants
     broadcastPeers();
+    if (peer.mutedByOwner) {
+      sendJson(conn, {
+        type: 'force-mute',
+        muted: true,
+        byName: 'Project Owner',
+      });
+    }
+
     room.forEach((member, memberId) => {
       if (memberId !== userId) {
         sendJson(member.socket, {
@@ -127,9 +186,39 @@ export function attachVoiceServer(httpServer: http.Server): WebSocketServer {
           return;
         }
 
+        if (msg.type === 'moderate-mute' && msg.targetUserId) {
+          if (!peer.isOwner) {
+            sendJson(conn, {
+              type: 'error',
+              message: 'Only the project owner can mute other participants.',
+            });
+            return;
+          }
+          if (msg.targetUserId === peer.userId) return;
+          const target = room.get(msg.targetUserId);
+          if (!target) return;
+
+          const shouldMute = Boolean(msg.muted);
+          target.mutedByOwner = shouldMute;
+          target.muted = shouldMute;
+          target.speaking = false;
+          sendJson(target.socket, {
+            type: 'force-mute',
+            muted: shouldMute,
+            byName: peer.name,
+          });
+          broadcastPeers();
+          return;
+        }
+
         if (msg.type === 'state') {
-          if (typeof msg.muted === 'boolean') peer.muted = msg.muted;
-          if (typeof msg.speaking === 'boolean') peer.speaking = msg.speaking;
+          if (peer.mutedByOwner) {
+            peer.muted = true;
+            peer.speaking = false;
+          } else {
+            if (typeof msg.muted === 'boolean') peer.muted = msg.muted;
+            if (typeof msg.speaking === 'boolean') peer.speaking = msg.speaking;
+          }
           broadcastPeers();
         }
       } catch {
