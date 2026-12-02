@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { apiFetch, getApiBaseUrl, saveAuthSession } from '@/utils/apiClient';
+import {
+  apiFetch,
+  clearAuthSession,
+  getApiBaseUrl,
+  saveAuthSession,
+} from '@/utils/apiClient';
 
 interface NetworkNode {
   x: number;
@@ -165,6 +170,7 @@ export function LoginPage() {
     if (submitting) return;
     setErrorMessage(null);
     setSubmitting(true);
+    clearAuthSession();
     const base = getApiBaseUrl();
     const params = new URLSearchParams({
       origin: window.location.origin,

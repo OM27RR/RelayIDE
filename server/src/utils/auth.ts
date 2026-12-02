@@ -75,9 +75,10 @@ export function getRequestUser(req: FastifyRequest): AuthTokenPayload | null {
       ? authHeader.slice(7).trim()
       : undefined;
 
-  const token = cookieToken || bearerToken;
-  if (!token) return null;
-  return verifyAuthToken(token);
+  return (
+    (bearerToken ? verifyAuthToken(bearerToken) : null) ||
+    (cookieToken ? verifyAuthToken(cookieToken) : null)
+  );
 }
 
 export function setAuthCookie(

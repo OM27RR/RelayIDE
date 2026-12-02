@@ -230,8 +230,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         .send({ error: 'Invalid email or password.' });
     }
     if (!user.passwordHash) {
+      const providerLabel = user.githubId
+        ? 'GitHub'
+        : user.googleId
+          ? 'Google'
+          : 'OAuth';
       return reply.status(401).send({
-        error: 'This account uses GitHub sign-in. Please continue with GitHub.',
+        error: `This account uses ${providerLabel} sign-in. Please continue with ${providerLabel}.`,
       });
     }
 
@@ -373,6 +378,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     authUrl.searchParams.set('redirect_uri', callbackUrl);
     authUrl.searchParams.set('scope', 'read:user user:email');
     authUrl.searchParams.set('state', state);
+    authUrl.searchParams.set('prompt', 'select_account');
 
     return reply.redirect(authUrl.toString());
   });
@@ -480,7 +486,12 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       const displayName = ghUser.name?.trim() || ghUser.login;
 
       let user = await UserModel.findOne({ githubId });
-      if (!user) {
+      if (user) {
+        if (user.githubUsername !== ghUser.login) {
+          user.githubUsername = ghUser.login;
+          await user.save();
+        }
+      } else {
         user = await UserModel.findOne({ email: resolvedEmail });
         if (user) {
           user.githubId = githubId;
