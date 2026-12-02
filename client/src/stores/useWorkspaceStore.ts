@@ -141,7 +141,17 @@ interface WorkspaceState {
   runActiveFile: (stdin?: string) => Promise<void>;
   setShareModalOpen: (open: boolean) => void;
   setQuickOpenVisible: (open: boolean) => void;
-  inviteCollaborator: (email: string, role: CollaboratorRole) => void;
+  inviteCollaborator: (
+    email: string,
+    role: CollaboratorRole,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  updateCollaboratorRole: (
+    targetEmailOrId: string,
+    role: CollaboratorRole,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  removeProjectCollaborator: (
+    targetEmailOrId: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   setSelectedCode: (code: string) => void;
   setApplyEditorCodeHandler: (
     handler: ((code: string, mode: 'replaceSelection' | 'replaceFile') => void) | null,
@@ -418,11 +428,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const cleanId = targetProjectId.trim();
     if (!cleanId || !getStoredAuthToken()) return;
 
+    let authEmail = '';
     try {
       const meRes = await apiFetch<{
         user: { id: string; name: string; email: string; avatarColor: string };
       }>('/api/auth/me');
       if (get().projectId !== cleanId) return;
+      if (meRes.user?.email) {
+        authEmail = meRes.user.email.trim().toLowerCase();
+      }
       if (meRes.user?.id) {
         const authUserIdentity: LocalCollabUser = {
           userId: meRes.user.id,
@@ -453,11 +467,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (get().projectId !== cleanId) return;
       if (projRes.project) {
         const myId = get().localUser.userId;
+        const isOwner =
+          projRes.project.ownerId === myId ||
+          (Boolean(authEmail) &&
+            projRes.project.ownerEmail?.toLowerCase() === authEmail);
         const myCollab = projRes.project.collaborators?.find(
-          (c) => c.userId === myId,
+          (c) =>
+            c.userId === myId ||
+            (Boolean(authEmail) && c.email.toLowerCase() === authEmail),
         );
-        const derivedRole: CollaboratorRole =
-          projRes.project.ownerId === myId ? 'owner' : myCollab?.role ?? 'owner';
+        const derivedRole: CollaboratorRole = isOwner
+          ? 'owner'
+          : myCollab?.role ?? 'viewer';
         set({
           projectName: projRes.project.name || cleanId,
           collaborators: projRes.project.collaborators ?? get().collaborators,
@@ -1010,9 +1031,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   setQuickOpenVisible: (quickOpenVisible) => set({ quickOpenVisible }),
 
-  inviteCollaborator: (email, role) => {
-    const clean = email.trim();
-    if (!clean) return;
+  inviteCollaborator: async (email, role) => {
+    const clean = email.trim().toLowerCase();
+    if (!clean) return { ok: false, error: 'Email is required.' };
+
+    const projectId = get().projectId;
+    if (getStoredAuthToken()) {
+      try {
+        const res = await apiFetch<{
+          project: { collaborators?: ProjectCollaborator[] };
+        }>(`/api/projects/${encodeURIComponent(projectId)}/invites`, {
+          method: 'POST',
+          body: JSON.stringify({ email: clean, role }),
+        });
+        if (Array.isArray(res.project?.collaborators)) {
+          set({ collaborators: res.project.collaborators });
+        }
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error ? err.message : 'Failed to invite collaborator.',
+        };
+      }
+    }
+
     const namePart = clean.split('@')[0] || 'Collaborator';
     const displayName = namePart
       .split(/[._-]/)
@@ -1028,16 +1072,82 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       role,
     };
     set((state) => ({
-      collaborators: [...state.collaborators, collaborator],
+      collaborators: state.collaborators.some(
+        (c) => c.email.toLowerCase() === clean,
+      )
+        ? state.collaborators.map((c) =>
+            c.email.toLowerCase() === clean ? { ...c, role } : c,
+          )
+        : [...state.collaborators, collaborator],
+    }));
+    return { ok: true };
+  },
+
+  updateCollaboratorRole: async (targetEmailOrId, role) => {
+    const projectId = get().projectId;
+    const isEmail = targetEmailOrId.includes('@');
+    set((state) => ({
+      collaborators: state.collaborators.map((c) =>
+        c.email.toLowerCase() === targetEmailOrId.toLowerCase() ||
+        c.userId === targetEmailOrId
+          ? { ...c, role }
+          : c,
+      ),
     }));
 
+    if (!getStoredAuthToken()) return { ok: true };
+    try {
+      const res = await apiFetch<{
+        project: { collaborators?: ProjectCollaborator[] };
+      }>(`/api/projects/${encodeURIComponent(projectId)}/collaborators`, {
+        method: 'PATCH',
+        body: JSON.stringify(
+          isEmail
+            ? { email: targetEmailOrId, role }
+            : { userId: targetEmailOrId, role },
+        ),
+      });
+      if (Array.isArray(res.project?.collaborators)) {
+        set({ collaborators: res.project.collaborators });
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update role.',
+      };
+    }
+  },
+
+  removeProjectCollaborator: async (targetEmailOrId) => {
     const projectId = get().projectId;
-    void apiFetch(`/api/projects/${encodeURIComponent(projectId)}/invites`, {
-      method: 'POST',
-      body: JSON.stringify({ email: clean, role }),
-    }).catch(() => {
-      // Keep local collaborator update when unauthenticated or offline
-    });
+    set((state) => ({
+      collaborators: state.collaborators.filter(
+        (c) =>
+          c.email.toLowerCase() !== targetEmailOrId.toLowerCase() &&
+          c.userId !== targetEmailOrId,
+      ),
+    }));
+
+    if (!getStoredAuthToken()) return { ok: true };
+    try {
+      const res = await apiFetch<{
+        project: { collaborators?: ProjectCollaborator[] };
+      }>(
+        `/api/projects/${encodeURIComponent(projectId)}/collaborators/${encodeURIComponent(targetEmailOrId)}`,
+        { method: 'DELETE' },
+      );
+      if (Array.isArray(res.project?.collaborators)) {
+        set({ collaborators: res.project.collaborators });
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error ? err.message : 'Failed to remove collaborator.',
+      };
+    }
   },
 
   setSelectedCode: (selectedCode) => set({ selectedCode }),

@@ -6,6 +6,7 @@ import type { FileNode } from '@devsync/shared';
 import { isDatabaseConnected } from '../db/connect.js';
 import { ProjectModel, type ProjectDocument } from '../models/Project.js';
 import { ProjectFileModel } from '../models/ProjectFile.js';
+import { UserModel } from '../models/User.js';
 import { YjsDocumentModel } from '../models/YjsDocument.js';
 import { getRequestUser } from '../utils/auth.js';
 
@@ -253,6 +254,17 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!hasProjectAccess(project, authUser.userId, authUser.email)) {
       return reply.status(403).send({ error: 'Access denied.' });
     }
+    const lowerEmail = authUser.email.toLowerCase();
+    const invitedMatch = project.collaborators.find(
+      (c) =>
+        c.email.toLowerCase() === lowerEmail &&
+        (c.userId.startsWith('invited-') || c.userId !== authUser.userId),
+    );
+    if (invitedMatch) {
+      invitedMatch.userId = authUser.userId;
+      if (authUser.name) invitedMatch.name = authUser.name;
+      await project.save();
+    }
     return reply.send({ project: serializeProject(project) });
   });
 
@@ -323,7 +335,10 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (project.ownerId !== authUser.userId) {
+    if (
+      project.ownerId !== authUser.userId &&
+      project.ownerEmail !== authUser.email.toLowerCase()
+    ) {
       return reply.status(403).send({ error: 'Only the project owner can invite members.' });
     }
 
@@ -331,9 +346,17 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const existingIdx = project.collaborators.findIndex(
       (c) => c.email.toLowerCase() === cleanEmail,
     );
+    const registeredUser = await UserModel.findOne({ email: cleanEmail })
+      .select('name email avatarColor')
+      .lean();
 
     if (existingIdx >= 0) {
       project.collaborators[existingIdx].role = parsed.data.role;
+      if (registeredUser) {
+        project.collaborators[existingIdx].userId = registeredUser._id.toString();
+        project.collaborators[existingIdx].name =
+          registeredUser.name || project.collaborators[existingIdx].name;
+      }
     } else {
       const localName = cleanEmail.split('@')[0] || 'Collaborator';
       const displayName = localName
@@ -343,10 +366,11 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
         .join(' ');
       const palette = ['#F59E0B', '#EC4899', '#06B6D4', '#8B5CF6'];
       project.collaborators.push({
-        userId: `invited-${Date.now()}`,
-        name: displayName || cleanEmail,
+        userId: registeredUser ? registeredUser._id.toString() : `invited-${Date.now()}`,
+        name: registeredUser?.name || displayName || cleanEmail,
         email: cleanEmail,
-        avatarColor: palette[project.collaborators.length % palette.length],
+        avatarColor:
+          registeredUser?.avatarColor || palette[project.collaborators.length % palette.length],
         role: parsed.data.role,
       });
     }
@@ -372,7 +396,10 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (project.ownerId !== authUser.userId) {
+    if (
+      project.ownerId !== authUser.userId &&
+      project.ownerEmail !== authUser.email.toLowerCase()
+    ) {
       return reply.status(403).send({ error: 'Only the project owner can change roles.' });
     }
 
@@ -402,12 +429,18 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (project.ownerId !== authUser.userId) {
+    if (
+      project.ownerId !== authUser.userId &&
+      project.ownerEmail !== authUser.email.toLowerCase()
+    ) {
       return reply.status(403).send({ error: 'Only the project owner can revoke access.' });
     }
     const decoded = decodeURIComponent(target).toLowerCase();
     project.collaborators = project.collaborators.filter(
-      (c) => c.userId !== target && c.email.toLowerCase() !== decoded && c.userId !== project.ownerId,
+      (c) =>
+        c.userId === project.ownerId ||
+        c.email.toLowerCase() === project.ownerEmail ||
+        (c.userId !== target && c.email.toLowerCase() !== decoded),
     );
     await project.save();
     return reply.send({ project: serializeProject(project) });

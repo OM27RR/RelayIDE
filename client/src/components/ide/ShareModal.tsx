@@ -1,11 +1,20 @@
 import { useState } from 'react';
-import { RotateCcw, UserMinus, UserPlus, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  RotateCcw,
+  Trash2,
+  UserMinus,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import type { CollaboratorRole } from '@devsync/shared';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 export function ShareModal() {
   const shareModalOpen = useWorkspaceStore((s) => s.shareModalOpen);
   const setShareModalOpen = useWorkspaceStore((s) => s.setShareModalOpen);
+  const projectId = useWorkspaceStore((s) => s.projectId);
   const collaborators = useWorkspaceStore((s) => s.collaborators);
   const onlinePeers = useWorkspaceStore((s) => s.onlinePeers);
   const files = useWorkspaceStore((s) => s.files);
@@ -14,12 +23,24 @@ export function ShareModal() {
   const projectName = useWorkspaceStore((s) => s.projectName);
   const role = useWorkspaceStore((s) => s.role);
   const inviteCollaborator = useWorkspaceStore((s) => s.inviteCollaborator);
+  const updateCollaboratorRole = useWorkspaceStore(
+    (s) => s.updateCollaboratorRole,
+  );
+  const removeProjectCollaborator = useWorkspaceStore(
+    (s) => s.removeProjectCollaborator,
+  );
   const removeMemberFromFile = useWorkspaceStore((s) => s.removeMemberFromFile);
   const restoreMemberToFile = useWorkspaceStore((s) => s.restoreMemberToFile);
   const claimFileOwnership = useWorkspaceStore((s) => s.claimFileOwnership);
 
   const [email, setEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<CollaboratorRole>('editor');
+  const [inviting, setInviting] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   if (!shareModalOpen) return null;
 
@@ -27,12 +48,39 @@ export function ShareModal() {
   const isFileOwner = Boolean(
     activeFile && activeFile.ownerId === localUser.userId,
   );
+  const canInvite = role === 'owner' || isFileOwner;
 
-  const handleInvite = (e: React.FormEvent) => {
+  const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    inviteCollaborator(email, inviteRole);
-    setEmail('');
+    const clean = email.trim();
+    if (!clean || inviting) return;
+    setInviting(true);
+    setFeedback(null);
+    const res = await inviteCollaborator(clean, inviteRole);
+    setInviting(false);
+    if (res.ok) {
+      setEmail('');
+      setFeedback({
+        type: 'success',
+        message: `Invited ${clean} as ${inviteRole}. They can now open this project after signing in.`,
+      });
+    } else {
+      setFeedback({
+        type: 'error',
+        message: res.error || 'Failed to invite collaborator.',
+      });
+    }
+  };
+
+  const handleCopyLink = async () => {
+    const shareUrl = `${window.location.origin}/workspace/${encodeURIComponent(projectId)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
   };
 
   return (
@@ -47,13 +95,13 @@ export function ShareModal() {
         <div className="px-4 py-3 border-b border-[#3C4043] flex items-center justify-between">
           <div>
             <h2 className="text-sm font-medium text-[#E8EAED]">
-              {activeFile ? `Members of ${activeFile.name}` : `Share "${projectName}"`}
+              {`Share "${projectName}"`}
             </h2>
             {activeFile && (
               <p className="text-[11px] text-[#BDC1C6]">
                 {activeFile.ownerName
-                  ? `Owner: ${activeFile.ownerName}`
-                  : 'Legacy file without owner'}
+                  ? `${activeFile.name} · Owner: ${activeFile.ownerName}`
+                  : `${activeFile.name} · Legacy file without owner`}
               </p>
             )}
           </div>
@@ -69,7 +117,9 @@ export function ShareModal() {
         <div className="p-4 space-y-4">
           {activeFile && !activeFile.ownerId && (
             <div className="p-2.5 rounded bg-[#202124] border border-[#3C4043] flex items-center justify-between text-xs">
-              <span className="text-[#BDC1C6]">Claim file ownership to manage members</span>
+              <span className="text-[#BDC1C6]">
+                Claim file ownership to manage file members
+              </span>
               <button
                 type="button"
                 onClick={() => claimFileOwnership(activeFile.id)}
@@ -80,18 +130,22 @@ export function ShareModal() {
             </div>
           )}
 
-          {(isFileOwner || (!activeFile && role === 'owner')) && (
-            <form onSubmit={handleInvite} className="flex gap-2">
+          {canInvite && (
+            <form onSubmit={(e) => void handleInvite(e)} className="flex gap-2">
               <input
                 type="email"
+                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="teammate@example.com"
+                autoComplete="email"
                 className="flex-1 px-2.5 py-1.5 rounded bg-[#202124] border border-[#3C4043] focus:border-[#F1F3F4] text-xs text-[#E8EAED] placeholder:text-[#9AA0A6] outline-none"
               />
               <select
                 value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as CollaboratorRole)}
+                onChange={(e) =>
+                  setInviteRole(e.target.value as CollaboratorRole)
+                }
                 className="px-2 py-1.5 rounded bg-[#202124] border border-[#3C4043] text-xs text-[#E8EAED] outline-none"
               >
                 <option value="editor">Editor</option>
@@ -99,17 +153,34 @@ export function ShareModal() {
               </select>
               <button
                 type="submit"
-                className="px-3 py-1.5 rounded bg-[#F1F3F4] hover:opacity-90 text-xs font-medium text-[#202124] inline-flex items-center gap-1 cursor-pointer"
+                disabled={inviting || !email.trim()}
+                className="px-3 py-1.5 rounded bg-[#F1F3F4] hover:opacity-90 disabled:opacity-50 text-xs font-medium text-[#202124] inline-flex items-center gap-1 cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                Invite
+                {inviting ? 'Inviting...' : 'Invite'}
               </button>
             </form>
           )}
 
-          <div className="space-y-2 max-h-60 overflow-y-auto">
-            {onlinePeers.length > 0
-              ? onlinePeers.map((peer) => {
+          {feedback && (
+            <div
+              className={`px-3 py-2 rounded border text-[11px] ${
+                feedback.type === 'success'
+                  ? 'bg-[#1D3B2A]/60 border-[#81C995]/40 text-[#A8DAB5]'
+                  : 'bg-[#5C1B18]/60 border-[#F28B82]/40 text-[#FAD2CF]'
+              }`}
+            >
+              {feedback.message}
+            </div>
+          )}
+
+          <div className="space-y-3 max-h-72 overflow-y-auto">
+            {onlinePeers.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold tracking-wider text-[#9AA0A6]">
+                  ONLINE IN WORKSPACE
+                </div>
+                {onlinePeers.map((peer) => {
                   const isPeerOwner =
                     activeFile && activeFile.ownerId === peer.userId;
                   const isRemoved = Boolean(
@@ -187,31 +258,87 @@ export function ShareModal() {
                       </div>
                     </div>
                   );
-                })
-              : collaborators.map((c) => (
+                })}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold tracking-wider text-[#9AA0A6]">
+                PROJECT COLLABORATORS & INVITES ({collaborators.length})
+              </div>
+              {collaborators.map((c) => {
+                const isSelf = c.userId === localUser.userId;
+                const isProjectOwner = c.role === 'owner';
+                return (
                   <div
-                    key={c.userId}
-                    className="px-2.5 py-2 rounded bg-[#202124] border border-[#3C4043] flex items-center justify-between text-xs"
+                    key={c.userId || c.email}
+                    className="px-2.5 py-2 rounded bg-[#202124] border border-[#3C4043] flex items-center justify-between text-xs gap-2"
                   >
-                    <div className="min-w-0">
-                      <div className="text-[#E8EAED] font-medium truncate">{c.name}</div>
-                      <div className="text-[11px] text-[#9AA0A6] truncate">{c.email}</div>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        style={{ backgroundColor: c.avatarColor || '#6366F1' }}
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[#E8EAED] font-medium truncate">
+                          {c.name}
+                          {isSelf ? ' (you)' : ''}
+                        </div>
+                        <div className="text-[11px] text-[#9AA0A6] truncate">
+                          {c.email}
+                        </div>
+                      </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-[#303134] capitalize text-[11px] text-[#BDC1C6]">
-                      {c.role}
-                    </span>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {role === 'owner' && !isProjectOwner ? (
+                        <>
+                          <select
+                            value={c.role}
+                            onChange={(e) =>
+                              void updateCollaboratorRole(
+                                c.email || c.userId,
+                                e.target.value as CollaboratorRole,
+                              )
+                            }
+                            className="px-1.5 py-0.5 rounded bg-[#28292C] border border-[#3C4043] text-[11px] text-[#E8EAED] outline-none cursor-pointer"
+                          >
+                            <option value="editor">Editor</option>
+                            <option value="viewer">Viewer</option>
+                          </select>
+                          <button
+                            type="button"
+                            title="Revoke access"
+                            onClick={() =>
+                              void removeProjectCollaborator(c.email || c.userId)
+                            }
+                            className="p-1 rounded text-[#9AA0A6] hover:text-[#F28B82] hover:bg-[#5C1B18]/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded bg-[#303134] capitalize text-[11px] text-[#BDC1C6]">
+                          {c.role}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                ))}
+                );
+              })}
+            </div>
 
             {activeFile &&
               isFileOwner &&
               (activeFile.removedUserIds?.length ?? 0) > 0 && (
                 <div className="pt-2 border-t border-[#3C4043] space-y-1.5">
                   <div className="text-[10px] font-semibold tracking-wider text-[#9AA0A6]">
-                    REMOVED MEMBERS
+                    REMOVED FROM {activeFile.name.toUpperCase()}
                   </div>
                   {activeFile.removedUserIds!.map((removedId) => {
-                    const matched = onlinePeers.find((p) => p.userId === removedId);
+                    const matched = onlinePeers.find(
+                      (p) => p.userId === removedId,
+                    );
                     return (
                       <div
                         key={removedId}
@@ -235,6 +362,29 @@ export function ShareModal() {
                   })}
                 </div>
               )}
+          </div>
+
+          <div className="pt-2 border-t border-[#3C4043] flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#9AA0A6] truncate">
+              Invited users also see this project on their Dashboard
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyLink()}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#202124] hover:bg-[#303134] border border-[#3C4043] text-[11px] text-[#E8EAED] cursor-pointer"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="w-3 h-3 text-[#81C995]" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
       </div>
