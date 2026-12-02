@@ -18,7 +18,7 @@ export const SUPPORTED_LANGUAGES: LanguageMeta[] = [
     runtimeLabel: 'Node.js v22',
     badgeText: 'JS',
     badgeColorClass: 'text-amber-400',
-    template: `function main() {\n    \n}\n\nmain();\n`,
+    template: `function main() {\n    console.log("Hello, DevSync!");\n}\n\nmain();\n`,
   },
   {
     monacoLanguage: 'typescript',
@@ -27,7 +27,7 @@ export const SUPPORTED_LANGUAGES: LanguageMeta[] = [
     runtimeLabel: 'tsx / TS 5.7',
     badgeText: 'TS',
     badgeColorClass: 'text-blue-400',
-    template: `function main(): void {\n    \n}\n\nmain();\n`,
+    template: `function main(): void {\n    console.log("Hello, DevSync!");\n}\n\nmain();\n`,
   },
   {
     monacoLanguage: 'python',
@@ -36,7 +36,7 @@ export const SUPPORTED_LANGUAGES: LanguageMeta[] = [
     runtimeLabel: 'Python 3.12.4',
     badgeText: 'PY',
     badgeColorClass: 'text-sky-400',
-    template: `def main():\n    \n\nif __name__ == "__main__":\n    main()\n`,
+    template: `def main():\n    print("Hello, DevSync!")\n\n\nif __name__ == "__main__":\n    main()\n`,
   },
   {
     monacoLanguage: 'c',
@@ -45,7 +45,7 @@ export const SUPPORTED_LANGUAGES: LanguageMeta[] = [
     runtimeLabel: 'gcc 13.2 (C17)',
     badgeText: 'C',
     badgeColorClass: 'text-cyan-400',
-    template: `#include <stdio.h>\n\nint main() {\n    \n    return 0;\n}\n`,
+    template: `#include <stdio.h>\n\nint main() {\n    printf("Hello, DevSync!\\n");\n    return 0;\n}\n`,
   },
   {
     monacoLanguage: 'cpp',
@@ -54,7 +54,7 @@ export const SUPPORTED_LANGUAGES: LanguageMeta[] = [
     runtimeLabel: 'g++ 13.2 (C++20)',
     badgeText: 'C++',
     badgeColorClass: 'text-indigo-400',
-    template: `#include<bits/stdc++.h>\nusing namespace std;\n\nint main(){\n    \n    return 0;\n}\n`,
+    template: `#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "Hello, DevSync!" << endl;\n    return 0;\n}\n`,
   },
   {
     monacoLanguage: 'java',
@@ -63,7 +63,7 @@ export const SUPPORTED_LANGUAGES: LanguageMeta[] = [
     runtimeLabel: 'OpenJDK 21',
     badgeText: 'JAVA',
     badgeColorClass: 'text-orange-400',
-    template: `public class Main {\n    public static void main(String[] args) {\n        \n    }\n}\n`,
+    template: `public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, DevSync!");\n    }\n}\n`,
   },
   {
     monacoLanguage: 'go',
@@ -72,7 +72,7 @@ export const SUPPORTED_LANGUAGES: LanguageMeta[] = [
     runtimeLabel: 'Go 1.23',
     badgeText: 'GO',
     badgeColorClass: 'text-teal-400',
-    template: `package main\n\nfunc main() {\n    \n}\n`,
+    template: `package main\n\nimport "fmt"\n\nfunc main() {\n    fmt.Println("Hello, DevSync!")\n}\n`,
   },
   {
     monacoLanguage: 'rust',
@@ -81,7 +81,7 @@ export const SUPPORTED_LANGUAGES: LanguageMeta[] = [
     runtimeLabel: 'rustc 1.82',
     badgeText: 'RS',
     badgeColorClass: 'text-rose-400',
-    template: `fn main() {\n    \n}\n`,
+    template: `fn main() {\n    println!("Hello, DevSync!");\n}\n`,
   },
 ];
 
@@ -112,6 +112,13 @@ export function getLanguageMeta(filename: string): LanguageMeta {
   const ext = filename.split('.').pop()?.toLowerCase() ?? '';
   const lang = EXT_TO_LANG[ext] ?? 'javascript';
   return LANGUAGE_MAP[lang];
+}
+
+/** Return boilerplate code when creating a new file for a recognized language extension. */
+export function getBoilerplateForFilename(filename: string): string {
+  const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+  const lang = EXT_TO_LANG[ext];
+  return lang ? LANGUAGE_MAP[lang].template : '';
 }
 
 /** Resolve metadata by SupportedLanguage id. */

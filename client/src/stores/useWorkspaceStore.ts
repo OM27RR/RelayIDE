@@ -20,7 +20,11 @@ import {
   saveLocalUser,
   type LocalCollabUser,
 } from '@/utils/collabIdentity';
-import { getFilePath, getLanguageMeta } from '@/utils/languageMeta';
+import {
+  getBoilerplateForFilename,
+  getFilePath,
+  getLanguageMeta,
+} from '@/utils/languageMeta';
 import { apiFetch } from '@/utils/apiClient';
 
 export type ActivityTab = 'explorer' | 'search' | 'collaborators' | 'ai';
@@ -61,6 +65,7 @@ interface WorkspaceState {
   collabStatus: CollabConnectionStatus;
   files: FileNode[];
   fileContents: Record<string, string>;
+  pendingTemplates: Record<string, string>;
   expandedFolderIds: string[];
   openTabIds: string[];
   activeFileId: string | null;
@@ -107,6 +112,7 @@ interface WorkspaceState {
   openFile: (fileId: string) => void;
   closeTab: (fileId: string) => void;
   updateFileContent: (fileId: string, content: string) => void;
+  consumePendingTemplate: (fileId: string) => void;
   createNode: (name: string, type: FileNodeType, parentId: string | null) => void;
   renameNode: (nodeId: string, newName: string) => void;
   deleteNode: (nodeId: string) => void;
@@ -186,6 +192,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   collabStatus: 'connecting',
   files: INITIAL_FILES,
   fileContents: INITIAL_FILE_CONTENTS,
+  pendingTemplates: {},
   expandedFolderIds: [],
   openTabIds: [],
   activeFileId: null,
@@ -225,6 +232,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       projectName: nextName,
       files: [],
       fileContents: {},
+      pendingTemplates: {},
       expandedFolderIds: [],
       openTabIds: [],
       activeFileId: null,
@@ -422,6 +430,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }, 250);
   },
 
+  consumePendingTemplate: (fileId) => {
+    set((state) => {
+      if (!(fileId in state.pendingTemplates)) return state;
+      const next = { ...state.pendingTemplates };
+      delete next[fileId];
+      return { pendingTemplates: next };
+    });
+  },
+
   createNode: (rawName, type, parentId) => {
     const name = rawName.trim();
     const { role, localUser } = get();
@@ -429,6 +446,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
     const meta = type === 'file' ? getLanguageMeta(name) : null;
+    const initialTemplate = type === 'file' ? getBoilerplateForFilename(name) : '';
     const newNode: FileNode = {
       id,
       name,
@@ -446,7 +464,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set((state) => ({
       files: state.files.some((f) => f.id === id) ? state.files : [...state.files, newNode],
       fileContents:
-        type === 'file' ? { ...state.fileContents, [id]: '' } : state.fileContents,
+        type === 'file'
+          ? { ...state.fileContents, [id]: initialTemplate }
+          : state.fileContents,
+      pendingTemplates:
+        type === 'file' && initialTemplate
+          ? { ...state.pendingTemplates, [id]: initialTemplate }
+          : state.pendingTemplates,
       expandedFolderIds:
         parentId && !state.expandedFolderIds.includes(parentId)
           ? [...state.expandedFolderIds, parentId]

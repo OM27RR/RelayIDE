@@ -182,8 +182,36 @@ export function CodeEditor() {
 
     let idleTimer: number | undefined;
 
+    let idbSynced = false;
+    let seedApplied = false;
+    const applyPendingTemplateIfEmpty = () => {
+      if (seedApplied) return;
+      const store = useWorkspaceStore.getState();
+      const template = store.pendingTemplates[activeFile.id];
+      if (!template) return;
+      seedApplied = true;
+      store.consumePendingTemplate(activeFile.id);
+      if (ytext.length === 0) {
+        ydoc.transact(() => {
+          if (ytext.length === 0) {
+            ytext.insert(0, template);
+          }
+        });
+      }
+    };
+
+    idbPersistence.once('synced', () => {
+      idbSynced = true;
+      applyPendingTemplateIfEmpty();
+    });
+
     const onSync = (isSynced: boolean) => {
-      if (isSynced) runDiagnostics();
+      if (isSynced) {
+        if (idbSynced) {
+          applyPendingTemplateIfEmpty();
+        }
+        runDiagnostics();
+      }
     };
 
     const onStatus = ({ status }: { status: 'connected' | 'disconnected' | 'connecting' }) => {
