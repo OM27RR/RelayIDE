@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { FileNode } from '@devsync/shared';
+import { InviteInboxModal } from '@/components/ide/InviteInboxModal';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import {
   apiFetch,
@@ -624,6 +625,26 @@ export function WorkspaceWelcomePage() {
           </div>
         </div>
       )}
+      <InviteInboxModal
+        onAccepted={(acceptedProj) => {
+          setProjects((prev) => {
+            const nextItem: ProjectListItem = {
+              id: acceptedProj.id,
+              name: acceptedProj.name,
+              devsLabel: `${acceptedProj.collaboratorsCount ?? 1} ${(acceptedProj.collaboratorsCount ?? 1) === 1 ? 'dev' : 'devs'}`,
+              icon: 'folder',
+              isPrimaryIcon: false,
+              targetProjectId: acceptedProj.slug,
+            };
+            const next = [
+              nextItem,
+              ...prev.filter((p) => p.targetProjectId !== acceptedProj.slug),
+            ];
+            writeLocalProjects(next);
+            return next;
+          });
+        }}
+      />
     </div>
   );
 }

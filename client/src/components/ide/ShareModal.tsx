@@ -62,7 +62,7 @@ export function ShareModal() {
       setEmail('');
       setFeedback({
         type: 'success',
-        message: `Invited ${clean} as ${inviteRole}. They can now open this project after signing in.`,
+        message: `Invite sent to ${clean} as ${inviteRole}. The shared project will be created for them once they accept the popup.`,
       });
     } else {
       setFeedback({
@@ -280,9 +280,16 @@ export function ShareModal() {
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="text-[#E8EAED] font-medium truncate">
-                          {c.name}
-                          {isSelf ? ' (you)' : ''}
+                        <div className="flex items-center gap-1.5 text-[#E8EAED] font-medium truncate">
+                          <span className="truncate">
+                            {c.name}
+                            {isSelf ? ' (you)' : ''}
+                          </span>
+                          {c.status === 'pending' && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#423214] text-[#FBBF24] text-[10px] font-medium shrink-0">
+                              Pending
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-[#9AA0A6] truncate">
                           {c.email}

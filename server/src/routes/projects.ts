@@ -29,6 +29,10 @@ const roleUpdateSchema = z.object({
   role: z.enum(['owner', 'editor', 'viewer']),
 });
 
+const respondInviteSchema = z.object({
+  action: z.enum(['accept', 'decline']),
+});
+
 const fileNodeSchema = z.object({
   id: z.string().trim().min(1).max(160),
   name: z.string().trim().min(1).max(160),
@@ -76,6 +80,8 @@ async function findProjectBySlugOrId(slugOrId: string): Promise<ProjectDocument 
 }
 
 function serializeProject(p: ProjectDocument) {
+  const acceptedCount =
+    p.collaborators?.filter((c) => c.status !== 'pending').length || 1;
   return {
     id: p._id.toString(),
     slug: p.slug,
@@ -83,7 +89,7 @@ function serializeProject(p: ProjectDocument) {
     ownerId: p.ownerId,
     ownerEmail: p.ownerEmail,
     collaborators: p.collaborators,
-    collaboratorsCount: p.collaborators?.length || 1,
+    collaboratorsCount: acceptedCount,
     updatedAt: p.updatedAt,
   };
 }
@@ -98,9 +104,24 @@ function getUserProjectRole(
     return 'owner';
   }
   const match = project.collaborators.find(
-    (c) => c.userId === userId || c.email.toLowerCase() === lower,
+    (c) =>
+      c.status !== 'pending' &&
+      (c.userId === userId || c.email.toLowerCase() === lower),
   );
   return match?.role ?? null;
+}
+
+function findPendingCollaborator(
+  project: ProjectDocument,
+  userId: string,
+  email: string,
+) {
+  const lower = email.toLowerCase();
+  return project.collaborators.find(
+    (c) =>
+      c.status === 'pending' &&
+      (c.userId === userId || c.email.toLowerCase() === lower),
+  );
 }
 
 function hasProjectAccess(project: ProjectDocument, userId: string, email: string): boolean {
@@ -170,11 +191,19 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       return reply.status(401).send({ error: 'Not authenticated' });
     }
 
+    const lower = authUser.email.toLowerCase();
     const projects = await ProjectModel.find({
       $or: [
         { ownerId: authUser.userId },
-        { ownerEmail: authUser.email.toLowerCase() },
-        { 'collaborators.email': authUser.email.toLowerCase() },
+        { ownerEmail: lower },
+        {
+          collaborators: {
+            $elemMatch: {
+              email: lower,
+              status: { $ne: 'pending' },
+            },
+          },
+        },
       ],
     })
       .sort({ updatedAt: -1 })
@@ -187,10 +216,57 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
         name: p.name,
         ownerId: p.ownerId,
         ownerEmail: p.ownerEmail,
-        collaboratorsCount: p.collaborators?.length || 1,
+        collaboratorsCount:
+          p.collaborators?.filter((c) => c.status !== 'pending').length || 1,
         updatedAt: p.updatedAt,
       })),
     });
+  });
+
+  app.get('/api/projects/invites/pending', async (req, reply) => {
+    if (!isDatabaseConnected()) {
+      return reply.send({ invites: [] });
+    }
+    const authUser = getRequestUser(req);
+    if (!authUser) {
+      return reply.status(401).send({ error: 'Not authenticated' });
+    }
+    const lower = authUser.email.toLowerCase();
+    const projects = await ProjectModel.find({
+      collaborators: {
+        $elemMatch: {
+          status: 'pending',
+          $or: [{ email: lower }, { userId: authUser.userId }],
+        },
+      },
+    })
+      .sort({ updatedAt: -1 })
+      .lean();
+
+    const invites = projects
+      .map((p) => {
+        const entry = p.collaborators?.find(
+          (c) =>
+            c.status === 'pending' &&
+            (c.email.toLowerCase() === lower || c.userId === authUser.userId),
+        );
+        if (!entry) return null;
+        const owner = p.collaborators?.find(
+          (c) => c.role === 'owner' || c.userId === p.ownerId,
+        );
+        return {
+          projectId: p._id.toString(),
+          projectSlug: p.slug,
+          projectName: p.name,
+          ownerName: owner?.name || p.ownerEmail,
+          ownerEmail: p.ownerEmail,
+          role: entry.role,
+          invitedAt: (p.updatedAt ?? p.createdAt ?? new Date()).toISOString(),
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    return reply.send({ invites });
   });
 
   app.post('/api/projects', async (req, reply) => {
@@ -230,6 +306,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
           email: authUser.email.toLowerCase(),
           avatarColor: '#6366F1',
           role: 'owner',
+          status: 'accepted',
         },
       ],
     });
@@ -253,6 +330,28 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       return reply.status(404).send({ error: 'Project not found.' });
     }
     if (!hasProjectAccess(project, authUser.userId, authUser.email)) {
+      const pending = findPendingCollaborator(
+        project,
+        authUser.userId,
+        authUser.email,
+      );
+      if (pending) {
+        const owner = project.collaborators.find(
+          (c) => c.role === 'owner' || c.userId === project.ownerId,
+        );
+        return reply.status(403).send({
+          error: 'Please accept your project invitation first.',
+          pendingInvite: {
+            projectId: project._id.toString(),
+            projectSlug: project.slug,
+            projectName: project.name,
+            ownerName: owner?.name || project.ownerEmail,
+            ownerEmail: project.ownerEmail,
+            role: pending.role,
+            invitedAt: (project.updatedAt ?? new Date()).toISOString(),
+          },
+        });
+      }
       return reply.status(403).send({ error: 'Access denied.' });
     }
     const lowerEmail = authUser.email.toLowerCase();
@@ -370,6 +469,9 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
         registeredUser.name || project.collaborators[existingIdx].name;
       project.collaborators[existingIdx].avatarColor =
         registeredUser.avatarColor || project.collaborators[existingIdx].avatarColor;
+      if (!project.collaborators[existingIdx].status) {
+        project.collaborators[existingIdx].status = 'pending';
+      }
     } else {
       project.collaborators.push({
         userId: registeredUser._id.toString(),
@@ -377,11 +479,61 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
         email: cleanEmail,
         avatarColor: registeredUser.avatarColor || '#6366F1',
         role: parsed.data.role,
+        status: 'pending',
       });
     }
 
     await project.save();
     return reply.send({ project: serializeProject(project) });
+  });
+
+  app.post('/api/projects/:slugOrId/invites/respond', async (req, reply) => {
+    if (!isDatabaseConnected()) {
+      return reply.status(503).send({ error: 'Database is not connected yet.' });
+    }
+    const authUser = getRequestUser(req);
+    if (!authUser) {
+      return reply.status(401).send({ error: 'Not authenticated' });
+    }
+    const parsed = respondInviteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'Specify action: accept or decline.' });
+    }
+
+    const { slugOrId } = req.params as { slugOrId: string };
+    const project = await findProjectBySlugOrId(slugOrId);
+    if (!project) {
+      return reply.status(404).send({ error: 'Project not found.' });
+    }
+
+    const lower = authUser.email.toLowerCase();
+    const idx = project.collaborators.findIndex(
+      (c) => c.email.toLowerCase() === lower || c.userId === authUser.userId,
+    );
+    if (idx === -1) {
+      return reply.status(404).send({ error: 'Invitation not found.' });
+    }
+
+    if (parsed.data.action === 'accept') {
+      project.collaborators[idx].status = 'accepted';
+      project.collaborators[idx].userId = authUser.userId;
+      if (authUser.name) {
+        project.collaborators[idx].name = authUser.name;
+      }
+      await project.save();
+      return reply.send({ ok: true, project: serializeProject(project) });
+    }
+
+    if (
+      project.collaborators[idx].role === 'owner' ||
+      project.ownerId === authUser.userId
+    ) {
+      return reply.status(400).send({ error: 'Project owner cannot decline ownership.' });
+    }
+
+    project.collaborators.splice(idx, 1);
+    await project.save();
+    return reply.send({ ok: true });
   });
 
   app.patch('/api/projects/:slugOrId/collaborators', async (req, reply) => {
@@ -465,6 +617,28 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       return reply.status(404).send({ error: 'Project not found.' });
     }
     if (!hasProjectAccess(project, authUser.userId, authUser.email)) {
+      const pending = findPendingCollaborator(
+        project,
+        authUser.userId,
+        authUser.email,
+      );
+      if (pending) {
+        const owner = project.collaborators.find(
+          (c) => c.role === 'owner' || c.userId === project.ownerId,
+        );
+        return reply.status(403).send({
+          error: 'Please accept your project invitation first.',
+          pendingInvite: {
+            projectId: project._id.toString(),
+            projectSlug: project.slug,
+            projectName: project.name,
+            ownerName: owner?.name || project.ownerEmail,
+            ownerEmail: project.ownerEmail,
+            role: pending.role,
+            invitedAt: (project.updatedAt ?? new Date()).toISOString(),
+          },
+        });
+      }
       return reply.status(403).send({ error: 'Access denied.' });
     }
 

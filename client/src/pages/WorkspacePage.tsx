@@ -10,6 +10,7 @@ import { EditorTabs } from '@/components/ide/EditorTabs';
 import { EditorSubBar } from '@/components/ide/EditorSubBar';
 import { CodeEditor } from '@/components/ide/CodeEditor';
 import { BottomPanel } from '@/components/ide/BottomPanel';
+import { InviteInboxModal } from '@/components/ide/InviteInboxModal';
 import { ShareModal } from '@/components/ide/ShareModal';
 import { QuickOpenModal } from '@/components/ide/QuickOpenModal';
 import { JoinWorkspaceModal } from '@/components/ide/JoinWorkspaceModal';
@@ -124,6 +125,13 @@ export function WorkspacePage() {
       <ShareModal />
       <QuickOpenModal />
       <JoinWorkspaceModal />
+      <InviteInboxModal
+        onAccepted={(acceptedProj) => {
+          if (acceptedProj.slug === activeProjectId) {
+            void loadProjectWorkspace(acceptedProj.slug);
+          }
+        }}
+      />
     </div>
   );
 }

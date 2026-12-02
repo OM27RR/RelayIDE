@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Document } from 'mongoose';
-import type { CollaboratorRole } from '@devsync/shared';
+import type { CollaboratorInviteStatus, CollaboratorRole } from '@devsync/shared';
 
 export interface ProjectCollaboratorSubdoc {
   userId: string;
@@ -7,6 +7,7 @@ export interface ProjectCollaboratorSubdoc {
   email: string;
   avatarColor: string;
   role: CollaboratorRole;
+  status?: CollaboratorInviteStatus;
 }
 
 export interface ProjectDocument extends Document {
@@ -29,6 +30,11 @@ const CollaboratorSchema = new Schema<ProjectCollaboratorSubdoc>(
       type: String,
       enum: ['owner', 'editor', 'viewer'],
       default: 'editor',
+    },
+    status: {
+      type: String,
+      enum: ['pending', 'accepted'],
+      default: 'accepted',
     },
   },
   { _id: false },

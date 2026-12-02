@@ -20,12 +20,25 @@ export interface User {
   createdAt: string;
 }
 
+export type CollaboratorInviteStatus = 'pending' | 'accepted';
+
 export interface ProjectCollaborator {
   userId: string;
   name: string;
   email: string;
   avatarColor: string;
   role: CollaboratorRole;
+  status?: CollaboratorInviteStatus;
+}
+
+export interface PendingProjectInvite {
+  projectId: string;
+  projectSlug: string;
+  projectName: string;
+  ownerName: string;
+  ownerEmail: string;
+  role: CollaboratorRole;
+  invitedAt: string;
 }
 
 export type FileNodeVisibility = 'shared' | 'private';
