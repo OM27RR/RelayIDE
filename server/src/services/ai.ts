@@ -1,4 +1,10 @@
-import type { AiActionMode, AiChatContext, AiChatResponse } from '@devsync/shared';
+import type {
+  AiActionMode,
+  AiChatContext,
+  AiChatResponse,
+  AiInlineCompleteRequest,
+  AiInlineCompleteResponse,
+} from '@devsync/shared';
 
 interface ChatHistoryTurn {
   role: 'user' | 'assistant';
@@ -116,6 +122,87 @@ export async function generateAiReply(params: {
 
   return {
     reply,
+    model: data.model || model,
+  };
+}
+
+function stripCodeFences(raw: string): string {
+  const trimmed = raw.replace(/\r\n/g, '\n');
+  const fenceMatch = /^```[a-zA-Z0-9_+-]*\n([\s\S]*?)```$/;
+  const match = fenceMatch.exec(trimmed.trim());
+  return match ? match[1].replace(/\n$/, '') : trimmed;
+}
+
+export async function generateInlineCompletion(
+  params: AiInlineCompleteRequest,
+): Promise<AiInlineCompleteResponse> {
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const model = process.env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
+
+  if (!apiKey) {
+    throw new Error(
+      'OpenAI is not configured on the server (missing OPENAI_API_KEY).',
+    );
+  }
+
+  const prefix = params.prefix.slice(-3500);
+  const suffix = params.suffix.slice(0, 1200);
+  const langLabel = params.language || 'code';
+  const fileLabel = params.filePath || 'untitled';
+  const errorHint = params.lastError
+    ? `\nRecent error output:\n${clampText(params.lastError, 1000)}\n`
+    : '';
+
+  const systemPrompt = [
+    'You are an inline code autocomplete engine inside a code editor.',
+    'Given the code BEFORE (<CURSOR>) and AFTER (<CURSOR>), output ONLY the raw code snippet that belongs at <CURSOR>.',
+    'Rules: Do NOT include explanations, do NOT wrap in markdown code fences, do NOT repeat code already present immediately before or after <CURSOR>. Return empty string if no completion is helpful.',
+  ].join(' ');
+
+  const userPrompt = [
+    `File: ${fileLabel} (${langLabel})`,
+    errorHint,
+    'Code:',
+    `${prefix}<CURSOR>${suffix}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.1,
+      max_tokens: 160,
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as {
+    choices?: Array<{ message?: { content?: string | null } }>;
+    error?: { message?: string };
+    model?: string;
+  };
+
+  if (!response.ok) {
+    throw new Error(
+      data.error?.message || `OpenAI inline completion failed (${response.status}).`,
+    );
+  }
+
+  const raw = data.choices?.[0]?.message?.content ?? '';
+  const completion = stripCodeFences(raw).replace(/^<CURSOR>/, '');
+
+  return {
+    completion,
     model: data.model || model,
   };
 }

@@ -9,6 +9,7 @@ import type {
   FileNodeType,
   FileNodeVisibility,
   ProjectCollaborator,
+  VoiceParticipant,
 } from '@devsync/shared';
 import {
   INITIAL_COLLABORATORS,
@@ -101,6 +102,19 @@ interface WorkspaceState {
   aiLoading: boolean;
   aiError: string | null;
   aiModel: string;
+  aiSuggestionsEnabled: boolean;
+  aiSuggesting: boolean;
+  voiceJoined: boolean;
+  voiceMuted: boolean;
+  voiceSpeaking: boolean;
+  voiceConnecting: boolean;
+  voiceError: string | null;
+  voicePeers: VoiceParticipant[];
+  voiceActions: {
+    join: () => Promise<void>;
+    leave: () => void;
+    toggleMute: () => void;
+  } | null;
 
   setLocalUser: (patch: Partial<LocalCollabUser>) => void;
   setProjectContext: (projectId: string) => void;
@@ -168,6 +182,25 @@ interface WorkspaceState {
   applyAiCodeToEditor: (code: string) => void;
   sendAiPrompt: (prompt: string, mode?: AiActionMode) => Promise<void>;
   clearAiMessages: () => void;
+  toggleAiSuggestions: () => void;
+  setAiSuggesting: (suggesting: boolean) => void;
+  setVoiceState: (
+    patch: Partial<{
+      voiceJoined: boolean;
+      voiceMuted: boolean;
+      voiceSpeaking: boolean;
+      voiceConnecting: boolean;
+      voiceError: string | null;
+      voicePeers: VoiceParticipant[];
+    }>,
+  ) => void;
+  setVoiceActions: (
+    actions: {
+      join: () => Promise<void>;
+      leave: () => void;
+      toggleMute: () => void;
+    } | null,
+  ) => void;
 }
 
 export function isNodeVisibleToUser(node: FileNode, userId: string): boolean {
@@ -396,6 +429,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   aiLoading: false,
   aiError: null,
   aiModel: 'gpt-4o-mini',
+  aiSuggestionsEnabled: true,
+  aiSuggesting: false,
+  voiceJoined: false,
+  voiceMuted: false,
+  voiceSpeaking: false,
+  voiceConnecting: false,
+  voiceError: null,
+  voicePeers: [],
+  voiceActions: null,
   defaultNewFileVisibility: 'shared',
 
   setDefaultNewFileVisibility: (defaultNewFileVisibility) =>
@@ -1326,4 +1368,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
     }
   },
+
+  toggleAiSuggestions: () =>
+    set((state) => ({ aiSuggestionsEnabled: !state.aiSuggestionsEnabled })),
+
+  setAiSuggesting: (aiSuggesting) => set({ aiSuggesting }),
+
+  setVoiceState: (patch) => set(patch),
+
+  setVoiceActions: (voiceActions) => set({ voiceActions }),
 }));

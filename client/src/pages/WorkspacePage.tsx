@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, X } from 'lucide-react';
+import { useVoiceCall } from '@/collab/useVoiceCall';
 import { useWorkspaceSync } from '@/collab/useWorkspaceSync';
 import { getStoredAuthToken } from '@/utils/apiClient';
 import { TopBar } from '@/components/ide/TopBar';
@@ -87,6 +88,7 @@ export function WorkspacePage() {
   }, [runActiveFile, flashSaved, setActivityTab]);
 
   useWorkspaceSync();
+  useVoiceCall();
   const removalNotice = useWorkspaceStore((s) => s.removalNotice);
   const dismissRemovalNotice = useWorkspaceStore((s) => s.dismissRemovalNotice);
 

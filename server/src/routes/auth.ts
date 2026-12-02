@@ -362,6 +362,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/auth/github', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     const query = req.query as {
       origin?: string;
       keepSignedIn?: string;
@@ -398,6 +399,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/auth/github/callback', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     const query = req.query as {
       code?: string;
       state?: string;
@@ -440,14 +442,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         method: 'POST',
         headers: {
           Accept: 'application/json',
-          'Content-Type': 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: JSON.stringify({
+        body: new URLSearchParams({
           client_id: clientId,
           client_secret: clientSecret,
           code: query.code,
           redirect_uri: callbackUrl,
-        }),
+        }).toString(),
       });
 
       const tokenJson = (await tokenRes.json()) as {

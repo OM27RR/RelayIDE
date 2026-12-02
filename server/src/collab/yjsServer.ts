@@ -177,7 +177,7 @@ export function attachYjsServer(httpServer: http.Server): WebSocketServer {
 
   httpServer.on('upgrade', (req, socket, head) => {
     const urlPath = (req.url || '').split('?')[0];
-    if (urlPath === '/ws/terminal') {
+    if (urlPath === '/ws/terminal' || urlPath === '/ws/voice') {
       return;
     }
     if (!urlPath.startsWith('/ws')) {

@@ -8,6 +8,7 @@ import { attachRemoteCursors } from '@/collab/remoteCursors';
 import { bindYTextToMonaco } from '@/collab/yMonacoTextBinding';
 import { getYjsWsUrl } from '@/collab/yjsClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { registerAiInlineCompletions } from '@/utils/aiInlineProvider';
 import { registerBoilerplateProviders } from '@/utils/boilerplateSnippets';
 import { validateModelSyntax } from '@/utils/languageDiagnostics';
 import { getLanguageMeta } from '@/utils/languageMeta';
@@ -70,6 +71,7 @@ export function CodeEditor() {
       quickSuggestions: { other: 'on', comments: 'off', strings: 'off' },
       tabCompletion: 'on',
       snippetSuggestions: 'top',
+      inlineSuggest: { enabled: true },
     }),
     [role],
   );
@@ -79,6 +81,7 @@ export function CodeEditor() {
     monacoRef.current = monaco;
 
     registerBoilerplateProviders(monaco);
+    registerAiInlineCompletions(monaco);
 
     monaco.editor.defineTheme('devsync-dark', {
       base: 'vs-dark',

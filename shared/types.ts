@@ -122,3 +122,24 @@ export interface AiStatusResponse {
   provider: 'openai';
   model: string;
 }
+
+export interface AiInlineCompleteRequest {
+  filePath?: string;
+  language?: string;
+  prefix: string;
+  suffix: string;
+  lastError?: string;
+}
+
+export interface AiInlineCompleteResponse {
+  completion: string;
+  model: string;
+}
+
+export interface VoiceParticipant {
+  userId: string;
+  name: string;
+  color: string;
+  muted: boolean;
+  speaking: boolean;
+}

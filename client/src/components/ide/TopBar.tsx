@@ -1,4 +1,13 @@
-import { ArrowLeft, Play, Search, Share2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Headphones,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Play,
+  Search,
+  Share2,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { CollaboratorRole } from '@devsync/shared';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
@@ -28,6 +37,13 @@ export function TopBar() {
   const setShareModalOpen = useWorkspaceStore((s) => s.setShareModalOpen);
   const setQuickOpenVisible = useWorkspaceStore((s) => s.setQuickOpenVisible);
   const setIdentityPromptOpen = useWorkspaceStore((s) => s.setIdentityPromptOpen);
+  const voiceJoined = useWorkspaceStore((s) => s.voiceJoined);
+  const voiceMuted = useWorkspaceStore((s) => s.voiceMuted);
+  const voiceSpeaking = useWorkspaceStore((s) => s.voiceSpeaking);
+  const voiceConnecting = useWorkspaceStore((s) => s.voiceConnecting);
+  const voiceError = useWorkspaceStore((s) => s.voiceError);
+  const voicePeers = useWorkspaceStore((s) => s.voicePeers);
+  const voiceActions = useWorkspaceStore((s) => s.voiceActions);
 
   const activePath = activeFileId ? getFilePath(activeFileId, files) : '';
 
@@ -152,6 +168,52 @@ export function TopBar() {
           <Share2 className="w-3.5 h-3.5 text-[#BDC1C6]" />
           <span>Share</span>
         </button>
+
+        {voiceJoined ? (
+          <div className="inline-flex items-center gap-1 rounded-md border border-[#3C4043] bg-[#202124] px-1.5 py-0.5">
+            <button
+              type="button"
+              onClick={() => voiceActions?.toggleMute()}
+              title={voiceMuted ? 'Unmute microphone' : 'Mute microphone'}
+              className={`h-6 px-2 inline-flex items-center gap-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                voiceMuted
+                  ? 'bg-[#5C1B18]/70 text-[#FAD2CF]'
+                  : voiceSpeaking
+                    ? 'bg-[#1D3B2A] text-[#81C995]'
+                    : 'bg-[#28292C] text-[#E8EAED] hover:bg-[#35363A]'
+              }`}
+            >
+              {voiceMuted ? (
+                <MicOff className="w-3 h-3" />
+              ) : (
+                <Mic className="w-3 h-3" />
+              )}
+              <span>{voiceMuted ? 'Muted' : voiceSpeaking ? 'Speaking' : 'Live'}</span>
+            </button>
+            <span className="px-1 text-[10px] font-mono text-[#BDC1C6]">
+              {voicePeers.length || 1}
+            </span>
+            <button
+              type="button"
+              onClick={() => voiceActions?.leave()}
+              title="Leave voice call"
+              className="h-6 w-6 inline-flex items-center justify-center rounded text-[#F28B82] hover:bg-[#5C1B18]/60 cursor-pointer"
+            >
+              <PhoneOff className="w-3 h-3" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={voiceConnecting}
+            onClick={() => void voiceActions?.join()}
+            title={voiceError || 'Join real-time voice communication'}
+            className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#3C4043] bg-[#242528] hover:bg-[#2D2E31] hover:border-[#9AA0A6] disabled:opacity-50 text-xs text-[#E8EAED] transition-colors cursor-pointer"
+          >
+            <Headphones className="w-3.5 h-3.5 text-[#81C995]" />
+            <span>{voiceConnecting ? 'Connecting...' : 'Voice'}</span>
+          </button>
+        )}
       </div>
     </header>
   );

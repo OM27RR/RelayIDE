@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Radio, Wifi, WifiOff } from 'lucide-react';
+import { AlertCircle, Check, Radio, Sparkles, Wifi, WifiOff } from 'lucide-react';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getLanguageMeta } from '@/utils/languageMeta';
 
@@ -10,6 +10,9 @@ export function EditorSubBar() {
   const jumpToFirstError = useWorkspaceStore((s) => s.jumpToFirstError);
   const liveCursorsEnabled = useWorkspaceStore((s) => s.liveCursorsEnabled);
   const toggleLiveCursors = useWorkspaceStore((s) => s.toggleLiveCursors);
+  const aiSuggestionsEnabled = useWorkspaceStore((s) => s.aiSuggestionsEnabled);
+  const aiSuggesting = useWorkspaceStore((s) => s.aiSuggesting);
+  const toggleAiSuggestions = useWorkspaceStore((s) => s.toggleAiSuggestions);
   const saveStatus = useWorkspaceStore((s) => s.saveStatus);
   const collabStatus = useWorkspaceStore((s) => s.collabStatus);
   const role = useWorkspaceStore((s) => s.role);
@@ -81,6 +84,38 @@ export function EditorSubBar() {
             <Wifi className="w-3.5 h-3.5" />
           )}
         </span>
+
+        <button
+          type="button"
+          onClick={toggleAiSuggestions}
+          title={
+            aiSuggestionsEnabled
+              ? 'AI Inline Suggestions: On (Tab to accept) — click to disable'
+              : 'AI Inline Suggestions: Off — click to enable'
+          }
+          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer ${
+            aiSuggestionsEnabled
+              ? 'border-[#3C4043] bg-[#28292C] text-[#E8EAED] hover:border-[#5F6368]'
+              : 'border-transparent text-[#9AA0A6]/60 hover:text-[#9AA0A6]'
+          }`}
+        >
+          <Sparkles
+            className={`w-3 h-3 ${
+              aiSuggesting
+                ? 'text-[#5BB974] animate-pulse'
+                : aiSuggestionsEnabled
+                  ? 'text-[#F1F3F4]'
+                  : 'text-[#9AA0A6]/50'
+            }`}
+          />
+          <span>
+            {aiSuggesting
+              ? 'Suggesting...'
+              : aiSuggestionsEnabled
+                ? 'AI Suggest (Tab)'
+                : 'AI Off'}
+          </span>
+        </button>
 
         <button
           type="button"
