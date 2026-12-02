@@ -35,7 +35,7 @@ export function CodeEditor() {
     (s) => s.setApplyEditorCodeHandler,
   );
   const hydratedContent = useWorkspaceStore((s) =>
-    activeFile ? s.fileContents[activeFile.id] : undefined,
+    activeFileId ? s.fileContents[activeFileId] : undefined,
   );
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
