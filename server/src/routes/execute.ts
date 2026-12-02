@@ -4,6 +4,10 @@ import type { ExecutionRecord, SupportedLanguage } from '@devsync/shared';
 import { isDatabaseConnected } from '../db/connect.js';
 import { ExecutionModel } from '../models/Execution.js';
 import { executeWithDocker } from '../services/dockerExecutor.js';
+import {
+  executeWithLocalFallback,
+  executeWithWandboxFallback,
+} from '../services/localExecutor.js';
 
 const JUDGE0_LANGUAGE_IDS: Record<SupportedLanguage, number> = {
   javascript: 102, // Node.js 22.08.0
@@ -163,6 +167,17 @@ async function persistExecution(
   }
 }
 
+async function runFallbackExecution(params: {
+  language: SupportedLanguage;
+  sourceCode: string;
+  stdin: string;
+  timeoutMs: number;
+}) {
+  const local = await executeWithLocalFallback(params).catch(() => null);
+  if (local) return local;
+  return await executeWithWandboxFallback(params).catch(() => null);
+}
+
 export async function registerExecuteRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/execute/config', async () => {
     const cfg = getJudge0Config();
@@ -284,6 +299,28 @@ export async function registerExecuteRoutes(app: FastifyInstance): Promise<void>
 
       const submitText = await submitRes.text();
       if (!submitRes.ok) {
+        if (!cfg.hasApiKey) {
+          const fallback = await runFallbackExecution({
+            language,
+            sourceCode,
+            stdin,
+            timeoutMs: cfg.timeoutMs,
+          });
+          if (fallback) {
+            const record = await persistExecution({
+              projectId,
+              userId,
+              userName,
+              language,
+              command: filePath,
+              stdout: fallback.stdout,
+              stderr: fallback.stderr,
+              exitCode: fallback.exitCode,
+              durationMs: fallback.durationMs,
+            });
+            return reply.send({ execution: record });
+          }
+        }
         const record = await persistExecution({
           projectId,
           userId,
@@ -368,6 +405,28 @@ export async function registerExecuteRoutes(app: FastifyInstance): Promise<void>
 
       return reply.send({ execution: record });
     } catch (err) {
+      if (!cfg.hasApiKey) {
+        const fallback = await runFallbackExecution({
+          language,
+          sourceCode,
+          stdin,
+          timeoutMs: cfg.timeoutMs,
+        });
+        if (fallback) {
+          const record = await persistExecution({
+            projectId,
+            userId,
+            userName,
+            language,
+            command: filePath,
+            stdout: fallback.stdout,
+            stderr: fallback.stderr,
+            exitCode: fallback.exitCode,
+            durationMs: fallback.durationMs,
+          });
+          return reply.send({ execution: record });
+        }
+      }
       const msg =
         err instanceof Error ? err.message : 'Failed to execute code via Judge0.';
       req.log.error(err, 'Judge0 execution failed');
