@@ -378,7 +378,6 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     authUrl.searchParams.set('redirect_uri', callbackUrl);
     authUrl.searchParams.set('scope', 'read:user user:email');
     authUrl.searchParams.set('state', state);
-    authUrl.searchParams.set('prompt', 'select_account');
 
     return reply.redirect(authUrl.toString());
   });
