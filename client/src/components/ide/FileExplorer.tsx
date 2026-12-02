@@ -6,6 +6,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Pencil,
   RotateCcw,
   Trash2,
   UserMinus,
@@ -109,6 +110,7 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
             <input
               autoFocus
               value={renameDraft}
+              onFocus={(e) => e.currentTarget.select()}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => setRenameDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -172,6 +174,20 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
               </button>
             </>
           )}
+          {role !== 'viewer' && !isRenaming && (
+            <button
+              type="button"
+              title={`Rename ${node.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setRenameDraft(node.name);
+                setIsRenaming(true);
+              }}
+              className="opacity-60 group-hover:opacity-100 p-0.5 text-[#9AA0A6] hover:text-[#E8EAED] transition-opacity cursor-pointer"
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+          )}
           {canDelete && (
             <button
               type="button"
@@ -180,7 +196,7 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
                 e.stopPropagation();
                 deleteNode(node.id);
               }}
-              className="opacity-0 group-hover:opacity-100 p-0.5 text-[#9AA0A6] hover:text-[#F28B82] transition-opacity cursor-pointer"
+              className="opacity-60 group-hover:opacity-100 p-0.5 text-[#9AA0A6] hover:text-[#F28B82] transition-opacity cursor-pointer"
             >
               <Trash2 className="w-3 h-3" />
             </button>
