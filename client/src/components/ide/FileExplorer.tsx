@@ -88,8 +88,8 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
         style={{ paddingLeft: `${depth * 14 + 10}px` }}
         className={`group h-7 pr-2 flex items-center justify-between text-xs cursor-pointer transition-colors ${
           isActive
-            ? 'bg-[#35363A] text-[#F1F3F4] border-r-2 border-[#F1F3F4]'
-            : 'text-[#BDC1C6] hover:bg-[#2D2E31] hover:text-[#E8EAED]'
+            ? 'bg-[#1D2534] text-[#FFFFFF] font-medium border-r-2 border-[#34D399]'
+            : 'text-[#E2E8F0] hover:bg-[#191F2C] hover:text-[#FFFFFF]'
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -341,12 +341,12 @@ export function FileExplorer() {
     <aside
       className={`${
         activityTab === 'ai' ? 'w-80' : 'w-60'
-      } shrink-0 border-r border-[#3C4043] bg-[#242528] flex flex-col select-none`}
+      } shrink-0 rounded-lg border border-[#2C3342] bg-[#10131A] flex flex-col select-none overflow-hidden`}
     >
       {activityTab === 'explorer' && (
         <>
-          <div className="h-9 px-3 flex items-center justify-between border-b border-[#3C4043]">
-            <span className="text-[11px] font-semibold tracking-wider text-[#BDC1C6]">
+          <div className="h-9 px-3 flex items-center justify-between border-b border-[#2C3342] bg-[#151923]">
+            <span className="text-[11px] font-semibold tracking-wider text-[#F1F5F9]">
               EXPLORER
             </span>
             {role !== 'viewer' && (
@@ -471,8 +471,8 @@ export function FileExplorer() {
 
       {activityTab === 'search' && (
         <div className="flex flex-col h-full">
-          <div className="h-9 px-3 flex items-center border-b border-[#3C4043]">
-            <span className="text-[11px] font-semibold tracking-wider text-[#BDC1C6]">
+          <div className="h-9 px-3 flex items-center border-b border-[#2C3342] bg-[#151923]">
+            <span className="text-[11px] font-semibold tracking-wider text-[#F1F5F9]">
               SEARCH FILES
             </span>
           </div>
@@ -481,7 +481,7 @@ export function FileExplorer() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter files..."
-              className="w-full px-2.5 py-1.5 rounded bg-[#28292C] border border-[#3C4043] focus:border-[#F1F3F4] text-xs text-[#E8EAED] placeholder:text-[#9AA0A6] outline-none"
+              className="w-full px-2.5 py-1.5 rounded bg-[#161B25] border border-[#2C3342] focus:border-[#34D399] text-xs text-[#FFFFFF] placeholder:text-[#94A3B8] outline-none"
             />
           </div>
           <div className="flex-1 overflow-y-auto px-1">
@@ -507,14 +507,14 @@ export function FileExplorer() {
 
       {activityTab === 'collaborators' && (
         <div className="flex flex-col h-full">
-          <div className="h-9 px-3 flex items-center justify-between border-b border-[#3C4043]">
-            <span className="text-[11px] font-semibold tracking-wider text-[#BDC1C6]">
+          <div className="h-9 px-3 flex items-center justify-between border-b border-[#2C3342] bg-[#151923]">
+            <span className="text-[11px] font-semibold tracking-wider text-[#F1F5F9]">
               ACTIVE NOW ({onlinePeers.length || collaborators.length})
             </span>
           </div>
 
           {/* Real-time Voice Channel */}
-          <div className="px-3 py-2.5 border-b border-[#3C4043] bg-[#1F2023] space-y-2">
+          <div className="px-3 py-2.5 border-b border-[#2C3342] bg-[#131722] space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#E8EAED]">
                 <Headphones className="w-3.5 h-3.5 text-[#81C995]" />

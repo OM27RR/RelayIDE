@@ -87,20 +87,23 @@ export function CodeEditor() {
       base: 'vs-dark',
       inherit: true,
       rules: [
-        { token: 'comment', foreground: '9AA0A6', fontStyle: 'italic' },
-        { token: 'keyword', foreground: 'F1F3F4', fontStyle: 'bold' },
-        { token: 'string', foreground: 'A8DAB5' },
-        { token: 'number', foreground: 'FFB59A' },
+        { token: 'comment', foreground: '94A3B8', fontStyle: 'italic' },
+        { token: 'keyword', foreground: 'C084FC', fontStyle: 'bold' },
+        { token: 'type', foreground: '34D399' },
+        { token: 'identifier', foreground: 'E2E8F0' },
+        { token: 'string', foreground: '6EE7B7' },
+        { token: 'number', foreground: 'FCD34D' },
+        { token: 'delimiter', foreground: 'CBD5E1' },
       ],
       colors: {
-        'editor.background': '#202124',
-        'editor.foreground': '#E8EAED',
-        'editor.lineHighlightBackground': '#28292C',
-        'editorLineNumber.foreground': '#686C72',
-        'editorLineNumber.activeForeground': '#E8EAED',
-        'editorCursor.foreground': '#F1F3F4',
-        'editor.selectionBackground': '#F1F3F426',
-        'editorGutter.background': '#202124',
+        'editor.background': '#0F1219',
+        'editor.foreground': '#F8FAFC',
+        'editor.lineHighlightBackground': '#19202D',
+        'editorLineNumber.foreground': '#64748B',
+        'editorLineNumber.activeForeground': '#FFFFFF',
+        'editorCursor.foreground': '#34D399',
+        'editor.selectionBackground': '#38BDF833',
+        'editorGutter.background': '#0F1219',
       },
     });
     monaco.editor.setTheme('devsync-dark');
@@ -407,14 +410,14 @@ export function CodeEditor() {
 
   return (
     <div
-      className={`relative flex-1 min-h-0 bg-[#202124] ${
+      className={`relative flex-1 min-h-0 bg-[#0F1219] ${
         liveCursorsEnabled ? '' : 'hide-remote-cursors'
       }`}
     >
       {!activeFile && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#202124] text-xs text-[#BDC1C6]">
-          <span>No file open</span>
-          <span className="text-[11px] text-[#9AA0A6]">
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0F1219] text-xs text-[#F1F5F9]">
+          <span className="font-medium text-[#FFFFFF]">No file open</span>
+          <span className="text-[11px] text-[#CBD5E1]">
             Create a file from the Explorer to start coding.
           </span>
         </div>
