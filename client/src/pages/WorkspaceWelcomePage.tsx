@@ -20,6 +20,8 @@ type ModalMode = 'project' | 'file' | 'folder';
 interface ProjectListItem {
   id: string;
   name: string;
+  ownerId?: string;
+  ownerEmail?: string;
   devsLabel?: string;
   isNew?: boolean;
   icon?: 'folder' | 'description';
@@ -95,6 +97,11 @@ export function WorkspaceWelcomePage() {
     readLocalProjects(),
   );
   const [loadingProjects, setLoadingProjects] = useState(true);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>(
     () => getStoredAuthEmail() || 'alex.chen@gmail.com',
   );
@@ -129,6 +136,8 @@ export function WorkspaceWelcomePage() {
             id: string;
             slug: string;
             name: string;
+            ownerId?: string;
+            ownerEmail?: string;
             collaboratorsCount?: number;
           }>;
         }>('/api/projects');
@@ -136,6 +145,8 @@ export function WorkspaceWelcomePage() {
           const dbItems: ProjectListItem[] = res.projects.map((p, idx) => ({
             id: p.id,
             name: p.name,
+            ownerId: p.ownerId,
+            ownerEmail: p.ownerEmail,
             devsLabel: `${p.collaboratorsCount ?? 1} ${(p.collaboratorsCount ?? 1) === 1 ? 'dev' : 'devs'}`,
             icon: 'folder',
             isPrimaryIcon: idx === 0,
@@ -250,6 +261,8 @@ export function WorkspaceWelcomePage() {
     const newItem: ProjectListItem = {
       id: `${modalMode}-${Date.now()}`,
       name: val,
+      ownerId: localUser.userId,
+      ownerEmail: userEmail.toLowerCase(),
       isNew: true,
       icon: modalMode === 'file' ? 'description' : 'folder',
       isPrimaryIcon: true,
@@ -265,6 +278,84 @@ export function WorkspaceWelcomePage() {
     });
     setModalOpen(false);
     navigate(`/workspace/${encodeURIComponent(targetId)}`);
+  };
+
+  const handleRenameProject = async (item: ProjectListItem) => {
+    const clean = renameDraft.trim();
+    if (!clean || clean === item.name) {
+      setRenamingId(null);
+      return;
+    }
+
+    setBusyProjectId(item.id);
+    setProjectError(null);
+    try {
+      if (getStoredAuthToken()) {
+        await apiFetch(
+          `/api/projects/${encodeURIComponent(item.targetProjectId)}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ name: clean }),
+          },
+        );
+      }
+
+      setProjects((prev) => {
+        const next = prev.map((p) =>
+          p.id === item.id ? { ...p, name: clean } : p,
+        );
+        writeLocalProjects(next);
+        return next;
+      });
+      if (useWorkspaceStore.getState().projectId === item.targetProjectId) {
+        useWorkspaceStore.setState({ projectName: clean });
+      }
+      setRenamingId(null);
+    } catch (err) {
+      setProjectError(
+        err instanceof Error ? err.message : 'Failed to rename project folder.',
+      );
+    } finally {
+      setBusyProjectId(null);
+    }
+  };
+
+  const handleDeleteProject = async (item: ProjectListItem) => {
+    setBusyProjectId(item.id);
+    setProjectError(null);
+    try {
+      if (getStoredAuthToken()) {
+        await apiFetch(
+          `/api/projects/${encodeURIComponent(item.targetProjectId)}`,
+          {
+            method: 'DELETE',
+          },
+        );
+      }
+
+      try {
+        window.localStorage.removeItem(`devsync:workspace:${item.targetProjectId}`);
+        window.localStorage.removeItem(`devsync:executions:${item.targetProjectId}`);
+      } catch {
+        // Ignore storage errors
+      }
+
+      setProjects((prev) => {
+        const next = prev.filter(
+          (p) =>
+            p.id !== item.id && p.targetProjectId !== item.targetProjectId,
+        );
+        writeLocalProjects(next);
+        return next;
+      });
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setProjectError(
+        err instanceof Error ? err.message : 'Failed to delete project folder.',
+      );
+    } finally {
+      setBusyProjectId(null);
+    }
   };
 
   const handleSignOut = async () => {
@@ -351,6 +442,11 @@ export function WorkspaceWelcomePage() {
                 <span className="font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold text-on-surface-variant">
                   All projects
                 </span>
+                {projectError && (
+                  <p className="font-stitch-body text-[12px] leading-[17px] text-[#F28B82] px-2.5 py-1.5 rounded-[8px] bg-[#5C1B18]/40 border border-[#F28B82]/30">
+                    {projectError}
+                  </p>
+                )}
                 {loadingProjects && projects.length === 0 ? (
                   <p className="font-stitch-body text-[13px] leading-[19px] text-on-surface-variant px-2.5 py-2">
                     Loading projects...
@@ -364,44 +460,168 @@ export function WorkspaceWelcomePage() {
                     id="recent-projects-list"
                     className="flex flex-col gap-gutter-xs"
                   >
-                    {projects.map((item) => (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            navigate(`/workspace/${item.targetProjectId}`)
-                          }
-                          className={`w-full text-left px-2.5 py-2 rounded-[8px] ${
+                    {projects.map((item) => {
+                      const isFolderOwner =
+                        (!item.ownerId && !item.ownerEmail) ||
+                        item.ownerId === localUser.userId ||
+                        (Boolean(userEmail) &&
+                          item.ownerEmail?.toLowerCase() ===
+                            userEmail.toLowerCase());
+                      const isRenaming = renamingId === item.id;
+                      const isConfirmingDelete = confirmDeleteId === item.id;
+                      const isBusy = busyProjectId === item.id;
+
+                      return (
+                        <li
+                          key={item.id}
+                          className={`group rounded-[8px] ${
                             item.isNew ? 'bg-primary-container/40' : ''
-                          } hover:bg-surface-container flex items-center justify-between gap-gutter-sm transition-colors duration-150 cursor-pointer`}
+                          } hover:bg-surface-container transition-colors duration-150`}
                         >
-                          <div className="flex items-center gap-gutter-sm min-w-0">
-                            <span
-                              className={`material-symbols-outlined text-[18px] ${
-                                item.isPrimaryIcon
-                                  ? 'text-primary'
-                                  : 'text-secondary'
-                              } shrink-0`}
-                              aria-hidden="true"
-                            >
-                              {item.icon || 'folder'}
-                            </span>
-                            <span className="font-stitch-mono text-[13px] leading-[20px] font-medium text-on-surface truncate">
-                              {item.name}
-                            </span>
-                          </div>
-                          {item.isNew ? (
-                            <span className="font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold text-primary shrink-0">
-                              New
-                            </span>
+                          {isRenaming ? (
+                            <div className="px-2 py-1.5 flex items-center gap-1.5">
+                              <input
+                                autoFocus
+                                type="text"
+                                value={renameDraft}
+                                disabled={isBusy}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void handleRenameProject(item);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    setRenamingId(null);
+                                  }
+                                }}
+                                className="flex-1 min-w-0 px-2 py-1 rounded-[6px] bg-surface-container-lowest border border-primary text-on-surface font-stitch-mono text-[12px] leading-[18px] outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                title="Save folder name"
+                                onClick={() => void handleRenameProject(item)}
+                                className="p-1 rounded-[6px] text-[#81C995] hover:bg-surface-container-low cursor-pointer disabled:opacity-50"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">
+                                  check
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                title="Cancel rename"
+                                onClick={() => setRenamingId(null)}
+                                className="p-1 rounded-[6px] text-on-surface-variant hover:text-on-surface cursor-pointer disabled:opacity-50"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">
+                                  close
+                                </span>
+                              </button>
+                            </div>
+                          ) : isConfirmingDelete ? (
+                            <div className="px-2.5 py-2 flex items-center justify-between gap-2">
+                              <span className="font-stitch-body text-[12px] text-[#FAD2CF] truncate">
+                                Delete "{item.name}"?
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleDeleteProject(item)}
+                                  className="px-2 py-0.5 rounded-[6px] bg-[#5C1B18] text-[#FAD2CF] hover:bg-[#7A2521] font-stitch-label text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  {isBusy ? 'Deleting...' : 'Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2 py-0.5 rounded-[6px] border border-outline-variant text-on-surface-variant hover:text-on-surface font-stitch-label text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
                           ) : (
-                            <span className="font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold text-on-surface-variant tabular-nums shrink-0">
-                              {item.devsLabel}
-                            </span>
+                            <div className="px-2.5 py-2 flex items-center justify-between gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  navigate(`/workspace/${item.targetProjectId}`)
+                                }
+                                className="flex-1 min-w-0 text-left flex items-center justify-between gap-gutter-sm cursor-pointer"
+                              >
+                                <div className="flex items-center gap-gutter-sm min-w-0">
+                                  <span
+                                    className={`material-symbols-outlined text-[18px] ${
+                                      item.isPrimaryIcon
+                                        ? 'text-primary'
+                                        : 'text-secondary'
+                                    } shrink-0`}
+                                    aria-hidden="true"
+                                  >
+                                    {item.icon || 'folder'}
+                                  </span>
+                                  <span className="font-stitch-mono text-[13px] leading-[20px] font-medium text-on-surface truncate">
+                                    {item.name}
+                                  </span>
+                                </div>
+                                {item.isNew ? (
+                                  <span className="font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold text-primary shrink-0">
+                                    New
+                                  </span>
+                                ) : (
+                                  <span className="font-stitch-label text-[11px] leading-[14px] tracking-[0.3px] font-semibold text-on-surface-variant tabular-nums shrink-0">
+                                    {item.devsLabel}
+                                  </span>
+                                )}
+                              </button>
+
+                              {isFolderOwner && (
+                                <div className="flex items-center gap-0.5 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity">
+                                  <button
+                                    type="button"
+                                    title={`Rename ${item.name}`}
+                                    aria-label={`Rename ${item.name}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setProjectError(null);
+                                      setConfirmDeleteId(null);
+                                      setRenameDraft(item.name);
+                                      setRenamingId(item.id);
+                                    }}
+                                    className="p-1 rounded-[6px] text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low cursor-pointer"
+                                  >
+                                    <span className="material-symbols-outlined text-[15px]">
+                                      edit
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title={`Delete ${item.name}`}
+                                    aria-label={`Delete ${item.name}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setProjectError(null);
+                                      setRenamingId(null);
+                                      setConfirmDeleteId(item.id);
+                                    }}
+                                    className="p-1 rounded-[6px] text-on-surface-variant hover:text-[#F28B82] hover:bg-[#5C1B18]/40 cursor-pointer"
+                                  >
+                                    <span className="material-symbols-outlined text-[15px]">
+                                      delete
+                                    </span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           )}
-                        </button>
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
@@ -631,6 +851,7 @@ export function WorkspaceWelcomePage() {
             const nextItem: ProjectListItem = {
               id: acceptedProj.id,
               name: acceptedProj.name,
+              ownerId: 'shared',
               devsLabel: `${acceptedProj.collaboratorsCount ?? 1} ${(acceptedProj.collaboratorsCount ?? 1) === 1 ? 'dev' : 'devs'}`,
               icon: 'folder',
               isPrimaryIcon: false,
