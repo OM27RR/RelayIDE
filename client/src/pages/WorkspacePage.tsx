@@ -93,11 +93,11 @@ export function WorkspacePage() {
   const dismissRemovalNotice = useWorkspaceStore((s) => s.dismissRemovalNotice);
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-[#202124] text-[#E8EAED] flex flex-col">
+    <div className="h-screen w-screen overflow-hidden bg-[#090B0E] text-[#F1F5F9] flex flex-col">
       <TopBar />
 
       {removalNotice && (
-        <div className="shrink-0 bg-[#5C1B18] border-b border-[#F28B82]/30 px-4 py-1.5 flex items-center justify-between text-xs text-[#FAD2CF]">
+        <div className="shrink-0 bg-[#5C1B18] border-b border-[#F28B82]/40 px-4 py-1.5 flex items-center justify-between text-xs text-[#FAD2CF]">
           <span className="inline-flex items-center gap-2">
             <AlertCircle className="w-3.5 h-3.5 text-[#F28B82] shrink-0" />
             <span>{removalNotice}</span>
@@ -105,21 +105,23 @@ export function WorkspacePage() {
           <button
             type="button"
             onClick={dismissRemovalNotice}
-            className="text-[#FAD2CF] hover:text-[#F1F3F4] cursor-pointer"
+            className="text-[#FAD2CF] hover:text-[#FFFFFF] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex">
+      <div className="flex-1 min-h-0 flex p-1.5 gap-1.5 bg-[#090B0E]">
         <ActivityRail />
         <FileExplorer />
 
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <EditorTabs />
-          <EditorSubBar />
-          <CodeEditor />
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5">
+          <div className="flex-1 min-h-0 flex flex-col rounded-lg border border-[#2C3342] bg-[#0F1219] overflow-hidden shadow-[0_0_0_1px_rgba(255,255,255,0.03)]">
+            <EditorTabs />
+            <EditorSubBar />
+            <CodeEditor />
+          </div>
           <BottomPanel />
         </main>
       </div>

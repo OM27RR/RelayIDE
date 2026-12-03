@@ -23,12 +23,12 @@ export function EditorSubBar() {
   const meta = getLanguageMeta(activeFile.name);
 
   return (
-    <div className="h-8 shrink-0 border-b border-[#3C4043] bg-[#202124] px-3 flex items-center justify-between text-[11px] text-[#9AA0A6] select-none">
+    <div className="h-8 shrink-0 border-b border-[#2C3342] bg-[#131720] px-3 flex items-center justify-between text-[11px] text-[#CBD5E1] select-none">
       <div className="flex items-center gap-2 font-mono">
-        <span className="text-[#E8EAED]">{meta.displayName}</span>
-        <span>·</span>
+        <span className="text-[#FFFFFF] font-medium">{meta.displayName}</span>
+        <span className="text-[#64748B]">·</span>
         <span>{meta.runtimeLabel}</span>
-        <span>·</span>
+        <span className="text-[#64748B]">·</span>
         <span>
           Ln {cursorPosition.lineNumber}, Col {cursorPosition.column}
         </span>
@@ -48,7 +48,7 @@ export function EditorSubBar() {
         )}
 
         {role === 'viewer' && (
-          <span className="ml-2 px-1.5 py-0.5 rounded bg-[#303134] text-[#E8EAED] font-sans text-[10px]">
+          <span className="ml-2 px-1.5 py-0.5 rounded bg-[#232A38] border border-[#3B4559] text-[#FFFFFF] font-sans text-[10px]">
             Read-only
           </span>
         )}
@@ -72,10 +72,10 @@ export function EditorSubBar() {
           }
           className={`inline-flex items-center ${
             collabStatus === 'connected'
-              ? 'text-[#5BB974]'
+              ? 'text-[#34D399]'
               : collabStatus === 'connecting'
-                ? 'text-[#FFB59A]'
-                : 'text-[#F28B82]'
+                ? 'text-[#FBBF24]'
+                : 'text-[#FB7185]'
           }`}
         >
           {collabStatus === 'disconnected' ? (
@@ -93,19 +93,19 @@ export function EditorSubBar() {
               ? 'AI Inline Suggestions: On (Tab to accept) — click to disable'
               : 'AI Inline Suggestions: Off — click to enable'
           }
-          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer ${
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] transition-colors cursor-pointer ${
             aiSuggestionsEnabled
-              ? 'border-[#3C4043] bg-[#28292C] text-[#E8EAED] hover:border-[#5F6368]'
-              : 'border-transparent text-[#9AA0A6]/60 hover:text-[#9AA0A6]'
+              ? 'border-[#333C4E] bg-[#1B202C] text-[#F8FAFC] hover:border-[#52607A]'
+              : 'border-transparent text-[#94A3B8] hover:text-[#E2E8F0]'
           }`}
         >
           <Sparkles
             className={`w-3 h-3 ${
               aiSuggesting
-                ? 'text-[#5BB974] animate-pulse'
+                ? 'text-[#34D399] animate-pulse'
                 : aiSuggestionsEnabled
-                  ? 'text-[#F1F3F4]'
-                  : 'text-[#9AA0A6]/50'
+                  ? 'text-[#38BDF8]'
+                  : 'text-[#94A3B8]/50'
             }`}
           />
           <span>
@@ -122,16 +122,16 @@ export function EditorSubBar() {
           onClick={toggleLiveCursors}
           title={`Live Cursors: ${liveCursorsEnabled ? 'On' : 'Off'}`}
           aria-label={`Live Cursors: ${liveCursorsEnabled ? 'On' : 'Off'}`}
-          className="inline-flex items-center hover:text-[#E8EAED] transition-colors cursor-pointer"
+          className="inline-flex items-center hover:text-[#FFFFFF] transition-colors cursor-pointer"
         >
           <Radio
             className={`w-3.5 h-3.5 ${
-              liveCursorsEnabled ? 'text-[#F1F3F4]' : 'text-[#9AA0A6]/40'
+              liveCursorsEnabled ? 'text-[#FFFFFF]' : 'text-[#64748B]'
             }`}
           />
         </button>
 
-        <span className="inline-flex items-center gap-1 text-[#5BB974]">
+        <span className="inline-flex items-center gap-1 text-[#34D399] font-medium">
           <Check className="w-3 h-3" />
           <span>{saveStatus === 'saving' ? 'Saving...' : 'Saved'}</span>
         </span>
