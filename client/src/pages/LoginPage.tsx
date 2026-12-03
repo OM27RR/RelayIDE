@@ -185,7 +185,7 @@ export function LoginPage() {
     navigate(getPostLoginPath());
   };
 
-  const handleOAuth = (provider: 'github' | 'google') => {
+  const handleOAuth = (provider: 'github') => {
     if (submitting) return;
     setErrorMessage(null);
     setSubmitting(true);
@@ -468,21 +468,6 @@ export function LoginPage() {
                 code
               </span>
               <span>Continue with GitHub</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => handleOAuth('google')}
-              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-[8px] bg-surface-container-lowest text-on-surface border border-outline-variant font-stitch-label text-[14px] leading-[20px] font-semibold hover:bg-surface-container-low disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-150 ease-out cursor-pointer"
-            >
-              <span
-                className="material-symbols-outlined text-[18px]"
-                aria-hidden="true"
-              >
-                account_circle
-              </span>
-              <span>Continue with Google</span>
             </button>
           </div>
 
