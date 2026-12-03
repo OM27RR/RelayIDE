@@ -354,35 +354,6 @@ export function LoginPage() {
                 </div>
               </div>
             </article>
-
-            {/* Collaborator Presence Strip */}
-            <div className="rounded-[8px] bg-surface-container-lowest/80 border border-outline-variant px-gutter-md py-3 flex items-center justify-between gap-gutter-sm">
-              <div className="flex items-center gap-gutter-sm">
-                <span
-                  className="w-2 h-2 rounded-full bg-primary shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="font-stitch-body text-[13px] leading-[19px] text-on-surface-variant">
-                  Maya and Alex are already building.
-                </span>
-              </div>
-              <a
-                href="#login-form"
-                onClick={(e) => {
-                  e.preventDefault();
-                  emailInputRef.current?.focus();
-                }}
-                className="inline-flex items-center gap-1 font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold text-primary hover:underline shrink-0"
-              >
-                <span>Join them</span>
-                <span
-                  className="material-symbols-outlined text-[16px]"
-                  aria-hidden="true"
-                >
-                  arrow_forward
-                </span>
-              </a>
-            </div>
           </div>
         </div>
 
