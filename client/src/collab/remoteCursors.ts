@@ -65,12 +65,12 @@ function buildCaretWidget(
   labelEl.style.top = position.lineNumber === 1 ? '21px' : '-16px';
   labelEl.style.backgroundColor = color;
   labelEl.style.color = '#ffffff';
-  labelEl.style.fontFamily = "'Inter', sans-serif";
-  labelEl.style.fontSize = '10px';
+  labelEl.style.fontFamily = "'Spline Sans', 'Inter', sans-serif";
+  labelEl.style.fontSize = '11px';
   labelEl.style.fontWeight = '600';
   labelEl.style.lineHeight = '1';
   labelEl.style.padding = '2px 6px';
-  labelEl.style.borderRadius = '3px';
+  labelEl.style.borderRadius = '4px';
   labelEl.style.whiteSpace = 'nowrap';
   labelEl.style.boxShadow = '0 1px 4px rgba(0, 0, 0, 0.45)';
 

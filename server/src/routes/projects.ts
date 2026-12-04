@@ -99,16 +99,24 @@ function getUserProjectRole(
   userId: string,
   email: string,
 ): 'owner' | 'editor' | 'viewer' | null {
-  const lower = email.toLowerCase();
-  if (project.ownerId === userId || project.ownerEmail === lower) {
+  const lower = email.trim().toLowerCase();
+  const projectOwnerEmail = (project.ownerEmail || '').trim().toLowerCase();
+  if (project.ownerId === userId || (projectOwnerEmail && projectOwnerEmail === lower)) {
     return 'owner';
   }
   const match = project.collaborators.find(
     (c) =>
       c.status !== 'pending' &&
-      (c.userId === userId || c.email.toLowerCase() === lower),
+      (c.userId === userId || c.email.trim().toLowerCase() === lower),
   );
   return match?.role ?? null;
+}
+
+function isProjectOwner(
+  project: ProjectDocument,
+  authUser: { userId: string; email: string },
+): boolean {
+  return getUserProjectRole(project, authUser.userId, authUser.email) === 'owner';
 }
 
 function findPendingCollaborator(
@@ -387,10 +395,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (
-      project.ownerId !== authUser.userId &&
-      project.ownerEmail !== authUser.email.toLowerCase()
-    ) {
+    if (!isProjectOwner(project, authUser)) {
       return reply.status(403).send({ error: 'Only the project owner can rename it.' });
     }
     project.name = parsed.data.name;
@@ -411,7 +416,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (project.ownerId !== authUser.userId && project.ownerEmail !== authUser.email.toLowerCase()) {
+    if (!isProjectOwner(project, authUser)) {
       return reply.status(403).send({ error: 'Only the project owner can delete it.' });
     }
     await ProjectFileModel.deleteMany({ projectSlug: project.slug });
@@ -438,10 +443,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (
-      project.ownerId !== authUser.userId &&
-      project.ownerEmail !== authUser.email.toLowerCase()
-    ) {
+    if (!isProjectOwner(project, authUser)) {
       return reply.status(403).send({ error: 'Only the project owner can invite members.' });
     }
 
@@ -556,10 +558,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (
-      project.ownerId !== authUser.userId &&
-      project.ownerEmail !== authUser.email.toLowerCase()
-    ) {
+    if (!isProjectOwner(project, authUser)) {
       return reply.status(403).send({ error: 'Only the project owner can change roles.' });
     }
 
@@ -598,10 +597,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (
-      project.ownerId !== authUser.userId &&
-      project.ownerEmail !== authUser.email.toLowerCase()
-    ) {
+    if (!isProjectOwner(project, authUser)) {
       return reply.status(403).send({ error: 'Only the project owner can revoke access.' });
     }
     const decoded = decodeURIComponent(target).toLowerCase();

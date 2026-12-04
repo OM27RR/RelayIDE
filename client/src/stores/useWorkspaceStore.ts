@@ -30,7 +30,12 @@ import {
   getFilePath,
   getLanguageMeta,
 } from '@/utils/languageMeta';
-import { apiFetch, clearAuthSession, getStoredAuthToken } from '@/utils/apiClient';
+import {
+  apiFetch,
+  clearAuthSession,
+  getStoredAuthEmail,
+  getStoredAuthToken,
+} from '@/utils/apiClient';
 
 export type ActivityTab = 'explorer' | 'search' | 'collaborators' | 'ai';
 export type BottomTab = 'output' | 'terminal' | 'history';
@@ -46,6 +51,7 @@ export interface OnlinePeer {
   lineNumber?: number;
   column?: number;
   typingStatus?: TypingStatus;
+  updatedAt?: number;
 }
 
 interface WorkspaceYjsBridge {
@@ -70,6 +76,8 @@ interface WorkspaceState {
   collaborators: ProjectCollaborator[];
   onlinePeers: OnlinePeer[];
   collabStatus: CollabConnectionStatus;
+  workspaceCollabStatus: CollabConnectionStatus;
+  syncLatencyMs: number | null;
   files: FileNode[];
   fileContents: Record<string, string>;
   pendingTemplates: Record<string, string>;
@@ -127,7 +135,10 @@ interface WorkspaceState {
   joinWorkspace: (name: string, color?: string) => void;
   setIdentityPromptOpen: (open: boolean) => void;
   setCollabStatus: (status: CollabConnectionStatus) => void;
+  setWorkspaceCollabStatus: (status: CollabConnectionStatus) => void;
+  setSyncLatencyMs: (latencyMs: number | null) => void;
   setOnlinePeers: (peers: OnlinePeer[]) => void;
+  refreshProjectCollaborators: (projectId: string) => Promise<void>;
   setLocalTypingStatus: (status: TypingStatus) => void;
   setDiagnostics: (count: number, firstErrorLine: number | null) => void;
   setJumpToLineHandler: (handler: ((line: number) => void) | null) => void;
@@ -406,6 +417,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   collaborators: INITIAL_COLLABORATORS,
   onlinePeers: [],
   collabStatus: 'connecting',
+  workspaceCollabStatus: 'connecting',
+  syncLatencyMs: null,
   files: INITIAL_FILES,
   fileContents: INITIAL_FILE_CONTENTS,
   pendingTemplates: {},
@@ -482,6 +495,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       role: hasAuth ? 'viewer' : 'owner',
       actualProjectRole: hasAuth ? 'viewer' : 'owner',
       collaborators: [],
+      onlinePeers: [],
+      workspaceCollabStatus: 'connecting',
+      syncLatencyMs: null,
       files: cachedFiles,
       fileContents: cachedContents,
       pendingTemplates: {},
@@ -505,7 +521,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const cleanId = targetProjectId.trim();
     if (!cleanId || !getStoredAuthToken()) return;
 
-    let authEmail = '';
+    let authEmail = (getStoredAuthEmail() || '').trim().toLowerCase();
     try {
       const meRes = await apiFetch<{
         user: { id: string; name: string; email: string; avatarColor: string };
@@ -571,9 +587,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             derivedRole === 'owner' && state.actualProjectRole === 'owner'
               ? state.role
               : derivedRole,
+          removalNotice:
+            state.removalNotice &&
+            /accept your project invitation|access denied/i.test(state.removalNotice)
+              ? null
+              : state.removalNotice,
         }));
       }
-    } catch {
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        /access denied|accept your project invitation/i.test(err.message)
+      ) {
+        set({
+          actualProjectRole: 'viewer',
+          role: 'viewer',
+          removalNotice: err.message,
+        });
+        return;
+      }
       // Project may be local-only or offline
     }
 
@@ -675,7 +707,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   setCollabStatus: (collabStatus) => set({ collabStatus }),
 
+  setWorkspaceCollabStatus: (workspaceCollabStatus) => set({ workspaceCollabStatus }),
+
+  setSyncLatencyMs: (syncLatencyMs) => set({ syncLatencyMs }),
+
   setOnlinePeers: (onlinePeers) => set({ onlinePeers }),
+
+  refreshProjectCollaborators: async (targetProjectId) => {
+    const cleanId = targetProjectId.trim();
+    if (!cleanId || !getStoredAuthToken()) return;
+    try {
+      const projRes = await apiFetch<{
+        project: {
+          slug: string;
+          name: string;
+          collaborators?: ProjectCollaborator[];
+        };
+      }>(`/api/projects/${encodeURIComponent(cleanId)}`);
+      if (get().projectId !== cleanId || !projRes.project) return;
+      set((state) => ({
+        projectName: projRes.project.name || state.projectName,
+        collaborators: projRes.project.collaborators ?? state.collaborators,
+      }));
+    } catch {
+      // Keep existing collaborators if offline
+    }
+  },
 
   setLocalTypingStatus: (localTypingStatus) => set({ localTypingStatus }),
 
@@ -1216,10 +1273,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
         return { ok: true };
       } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to invite collaborator.';
+        if (/only the project owner/i.test(message)) {
+          void get().loadProjectWorkspace(projectId);
+        }
         return {
           ok: false,
-          error:
-            err instanceof Error ? err.message : 'Failed to invite collaborator.',
+          error: message,
         };
       }
     }

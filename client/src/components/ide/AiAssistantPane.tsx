@@ -131,22 +131,22 @@ export function AiAssistantPane() {
 
   return (
     <div className="flex flex-col h-full select-text">
-      <div className="h-9 px-3 flex items-center justify-between border-b border-[#2C3342] bg-[#151923] shrink-0 select-none">
+      <div className="h-10 px-3 flex items-center justify-between border-b border-outline-variant bg-surface-container-lowest shrink-0 select-none">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-          <span className="text-[11px] font-semibold tracking-wider text-[#F1F5F9] truncate">
-            AI ASSISTANT
+          <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
+          <span className="font-stitch-label text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase truncate">
+            AI Assistant
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="px-1.5 py-0.5 rounded bg-[#1B202C] border border-[#333C4E] text-[10px] font-mono text-[#CBD5E1]">
+          <span className="px-1.5 py-0.5 rounded bg-surface-container-low border border-outline-variant text-[10px] font-stitch-mono text-on-surface-variant">
             {aiModel}
           </span>
           <button
             type="button"
             onClick={clearAiMessages}
             title="Clear chat"
-            className="p-1 rounded text-[#CBD5E1] hover:text-[#FFFFFF] hover:bg-[#232A38] cursor-pointer"
+            className="p-1 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -154,7 +154,7 @@ export function AiAssistantPane() {
       </div>
 
       {/* Active context summary */}
-      <div className="px-2.5 py-2 border-b border-[#2C3342] bg-[#131720] flex flex-wrap items-center gap-1.5 shrink-0 select-none">
+      <div className="px-2.5 py-2 border-b border-outline-variant bg-surface-container-low flex flex-wrap items-center gap-1.5 shrink-0 select-none">
         {activeFile ? (
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#28292C] border border-[#3C4043] text-[10px] text-[#E8EAED] max-w-full truncate">
             <FileCode className="w-3 h-3 text-[#9AA0A6] shrink-0" />
@@ -313,7 +313,7 @@ export function AiAssistantPane() {
       </div>
 
       {/* Prompt input */}
-      <div className="p-2.5 border-t border-[#2C3342] bg-[#131720] shrink-0 select-none">
+      <div className="p-2.5 border-t border-outline-variant bg-surface-container-low shrink-0 select-none">
         <div className="flex flex-col gap-1.5">
           <textarea
             rows={2}
@@ -330,17 +330,17 @@ export function AiAssistantPane() {
                 ? `Ask about ${activeFile.name}...`
                 : 'Ask a coding question...'
             }
-            className="w-full resize-none px-2.5 py-1.5 rounded bg-[#181D27] border border-[#333C4E] focus:border-[#34D399] text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] outline-none"
+            className="w-full resize-none px-2.5 py-1.5 rounded bg-surface-container-lowest border border-outline-variant focus:border-primary text-xs text-on-surface placeholder:text-outline outline-none"
           />
           <div className="flex items-center justify-between">
-            <span className="text-[10px] text-[#94A3B8]">
+            <span className="text-[10px] text-outline">
               Enter to send · Shift+Enter newline
             </span>
             <button
               type="button"
               disabled={aiLoading || !prompt.trim()}
               onClick={handleSend}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#22C55E] hover:bg-[#4ADE80] disabled:opacity-50 text-[11px] font-semibold text-[#052E16] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-primary hover:opacity-90 disabled:opacity-50 text-[11px] font-semibold text-on-primary transition-opacity cursor-pointer"
             >
               <span>Send</span>
               <CornerDownLeft className="w-3 h-3" />

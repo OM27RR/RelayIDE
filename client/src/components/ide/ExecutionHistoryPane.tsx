@@ -8,14 +8,14 @@ export function ExecutionHistoryPane() {
 
   if (executions.length === 0) {
     return (
-      <div className="p-3 text-xs font-mono text-[#CBD5E1]">
+      <div className="p-3 text-xs font-stitch-mono text-on-surface-variant bg-black h-full">
         No executions yet.
       </div>
     );
   }
 
   return (
-    <div className="h-full overflow-y-auto divide-y divide-[#2C3342]/70 bg-[#0F1219]">
+    <div className="h-full overflow-y-auto divide-y divide-outline-variant/60 bg-black">
       {executions.map((record) => {
         const ok = record.exitCode === 0;
         const active = record.id === activeExecutionId;
@@ -32,22 +32,22 @@ export function ExecutionHistoryPane() {
             type="button"
             onClick={() => setActiveExecutionId(record.id)}
             className={`w-full px-3 py-2 flex items-center justify-between text-left text-xs transition-colors cursor-pointer ${
-              active ? 'bg-[#1D2432]' : 'hover:bg-[#171C27]'
+              active ? 'bg-surface-container-high' : 'hover:bg-surface-container-lowest'
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0 font-mono">
+            <div className="flex items-center gap-2.5 min-w-0 font-stitch-mono">
               {ok ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
               ) : (
-                <XCircle className="w-3.5 h-3.5 text-[#FB7185] shrink-0" />
+                <XCircle className="w-3.5 h-3.5 text-error shrink-0" />
               )}
-              <span className="text-[#FFFFFF] truncate">{record.command}</span>
-              <span className="text-[11px] text-[#CBD5E1] font-sans">
+              <span className="text-on-surface truncate">{record.command}</span>
+              <span className="text-[11px] text-on-surface-variant font-sans">
                 by {record.userName}
               </span>
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] font-mono text-[#CBD5E1] shrink-0">
+            <div className="flex items-center gap-3 text-[11px] font-stitch-mono text-on-surface-variant shrink-0">
               <span>{record.durationMs}ms</span>
               <span className="inline-flex items-center gap-1">
                 <Clock className="w-3 h-3" />

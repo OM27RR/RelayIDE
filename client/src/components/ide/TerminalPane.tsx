@@ -42,12 +42,12 @@ export function TerminalPane() {
 
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontFamily: "'Sometype Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
       fontSize: 12,
       theme: {
-        background: '#0F1219',
-        foreground: '#F8FAFC',
-        cursor: '#34D399',
+        background: '#000000',
+        foreground: '#E8EAED',
+        cursor: '#F1F3F4',
       },
     });
     const fitAddon = new FitAddon();
@@ -173,5 +173,5 @@ export function TerminalPane() {
     };
   }, [projectId]);
 
-  return <div ref={containerRef} className="h-full w-full p-2 bg-[#202124]" />;
+  return <div ref={containerRef} className="h-full w-full p-2 bg-black" />;
 }

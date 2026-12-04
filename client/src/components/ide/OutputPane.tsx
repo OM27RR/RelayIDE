@@ -11,7 +11,7 @@ export function OutputPane() {
 
   if (!record) {
     return (
-      <div className="p-3 text-xs font-mono text-[#CBD5E1]">
+      <div className="p-3 text-xs font-stitch-mono text-on-surface-variant bg-black h-full">
         Click "Run Code" to execute the active file.
       </div>
     );
@@ -27,11 +27,11 @@ export function OutputPane() {
   });
 
   return (
-    <div className="h-full overflow-y-auto p-3 space-y-2.5 font-mono text-xs bg-[#0F1219]">
+    <div className="h-full overflow-y-auto p-3 space-y-2.5 font-stitch-mono text-xs bg-black">
       <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
         <span
           className={`inline-flex items-center gap-1.5 font-semibold ${
-            ok ? 'text-[#34D399]' : 'text-[#FB7185]'
+            ok ? 'text-success' : 'text-error'
           }`}
         >
           {ok ? (
@@ -41,19 +41,19 @@ export function OutputPane() {
           )}
           {ok ? 'Success' : `Exit ${record.exitCode}`}
         </span>
-        <span className="text-[#FFFFFF]">{record.command}</span>
-        <span className="text-[#CBD5E1]">{meta.runtimeLabel}</span>
-        <span className="text-[#CBD5E1]">{record.durationMs}ms</span>
-        <span className="text-[#94A3B8]">{timeLabel}</span>
+        <span className="text-on-surface">{record.command}</span>
+        <span className="text-on-surface-variant">{meta.runtimeLabel}</span>
+        <span className="text-on-surface-variant">{record.durationMs}ms</span>
+        <span className="text-outline">{timeLabel}</span>
       </div>
 
       {record.stdout && (
-        <pre className="whitespace-pre-wrap text-[#F8FAFC] leading-relaxed">
+        <pre className="whitespace-pre-wrap text-on-surface leading-relaxed">
           {record.stdout}
         </pre>
       )}
       {record.stderr && (
-        <pre className="whitespace-pre-wrap text-[#FB7185] leading-relaxed">
+        <pre className="whitespace-pre-wrap text-error leading-relaxed">
           {record.stderr}
         </pre>
       )}

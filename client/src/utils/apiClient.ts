@@ -11,10 +11,19 @@ export function getApiBaseUrl(): string {
 
 export function getStoredAuthToken(): string | null {
   try {
-    return (
-      window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY) ||
-      window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)
-    );
+    const sessionToken = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (sessionToken) return sessionToken;
+    const localToken = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (localToken) {
+      // Pin to this tab's sessionStorage so logging into another account in another tab won't hijack this tab.
+      window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, localToken);
+      const localEmail = window.localStorage.getItem(AUTH_EMAIL_STORAGE_KEY);
+      if (localEmail && !window.sessionStorage.getItem(AUTH_EMAIL_STORAGE_KEY)) {
+        window.sessionStorage.setItem(AUTH_EMAIL_STORAGE_KEY, localEmail);
+      }
+      return localToken;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -43,13 +52,21 @@ export function saveAuthSession(
     );
     const usePersistent =
       persistent !== undefined ? persistent : !hasSessionToken;
-    const target = usePersistent ? window.localStorage : window.sessionStorage;
-    const other = usePersistent ? window.sessionStorage : window.localStorage;
-    target.setItem(AUTH_EMAIL_STORAGE_KEY, email);
-    other.removeItem(AUTH_EMAIL_STORAGE_KEY);
+
+    // Always pin the active tab's identity in sessionStorage to isolate multi-tab logins.
+    window.sessionStorage.setItem(AUTH_EMAIL_STORAGE_KEY, email);
     if (token) {
-      target.setItem(AUTH_TOKEN_STORAGE_KEY, token);
-      other.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+    }
+
+    if (usePersistent) {
+      window.localStorage.setItem(AUTH_EMAIL_STORAGE_KEY, email);
+      if (token) {
+        window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+      }
+    } else if (persistent === false) {
+      window.localStorage.removeItem(AUTH_EMAIL_STORAGE_KEY);
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     }
   } catch {
     // Ignore storage errors

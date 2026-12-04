@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   Headphones,
   Mic,
   MicOff,
@@ -12,15 +11,13 @@ import { Link } from 'react-router-dom';
 import type { CollaboratorRole } from '@devsync/shared';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { getFilePath } from '@/utils/languageMeta';
+import {
+  describePeerActivity,
+  getInitials,
+  resolveOnlinePeers,
+} from '@/utils/onlinePeers';
 
 const ROLES: CollaboratorRole[] = ['owner', 'editor', 'viewer'];
-
-function getInitials(name: string): string {
-  const parts = name.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'U';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
-}
 
 export function TopBar() {
   const projectName = useWorkspaceStore((s) => s.projectName);
@@ -32,11 +29,15 @@ export function TopBar() {
   const localUser = useWorkspaceStore((s) => s.localUser);
   const hasJoined = useWorkspaceStore((s) => s.hasJoined);
   const onlinePeers = useWorkspaceStore((s) => s.onlinePeers);
+  const cursorPosition = useWorkspaceStore((s) => s.cursorPosition);
+  const localTypingStatus = useWorkspaceStore((s) => s.localTypingStatus);
   const isRunning = useWorkspaceStore((s) => s.isRunning);
   const runActiveFile = useWorkspaceStore((s) => s.runActiveFile);
   const setShareModalOpen = useWorkspaceStore((s) => s.setShareModalOpen);
   const setQuickOpenVisible = useWorkspaceStore((s) => s.setQuickOpenVisible);
-  const setIdentityPromptOpen = useWorkspaceStore((s) => s.setIdentityPromptOpen);
+  const setActivityTab = useWorkspaceStore((s) => s.setActivityTab);
+  const activityTab = useWorkspaceStore((s) => s.activityTab);
+  const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen);
   const voiceJoined = useWorkspaceStore((s) => s.voiceJoined);
   const voiceMuted = useWorkspaceStore((s) => s.voiceMuted);
   const voiceMutedByOwner = useWorkspaceStore((s) => s.voiceMutedByOwner);
@@ -46,59 +47,77 @@ export function TopBar() {
   const voicePeers = useWorkspaceStore((s) => s.voicePeers);
   const voiceActions = useWorkspaceStore((s) => s.voiceActions);
 
+  const activeFile = files.find((f) => f.id === activeFileId) ?? null;
   const activePath = activeFileId ? getFilePath(activeFileId, files) : '';
-
-  const rawAvatars =
-    onlinePeers.length > 0
-      ? onlinePeers
-      : hasJoined
-        ? [
-            {
-              clientId: 0,
-              userId: localUser.userId,
-              name: localUser.name,
-              color: localUser.color,
-              role,
-              activeFileId,
-            },
-          ]
-        : [];
-
-  const seenUserIds = new Set<string>();
-  const avatarList = rawAvatars.filter((peer) => {
-    if (seenUserIds.has(peer.userId)) return false;
-    seenUserIds.add(peer.userId);
-    return true;
-  });
-
   const isProjectOwner = actualProjectRole === 'owner';
 
+  const resolvedPeers = resolveOnlinePeers({
+    onlinePeers,
+    localUser,
+    hasJoined,
+    role: actualProjectRole,
+    activeFileId,
+    cursorPosition,
+    localTypingStatus,
+  });
+
+  const visibleAvatars = resolvedPeers.slice(0, 4);
+  const overflowCount = Math.max(0, resolvedPeers.length - visibleAvatars.length);
+
+  const focusCollaboratorsSidebar = () => {
+    if (!sidebarOpen || activityTab !== 'collaborators') {
+      setActivityTab('collaborators');
+    }
+  };
+
   return (
-    <header className="h-11 shrink-0 border-b border-[#2C3342] bg-[#10131A] px-3 flex items-center justify-between gap-3 select-none">
-      <div className="flex items-center gap-2.5 min-w-0 text-xs">
+    <header className="w-full h-14 shrink-0 px-4 lg:px-6 border-b border-outline-variant bg-surface-container-lowest flex items-center justify-between gap-4 select-none z-20">
+      {/* Left: Brand + Project + Active File Pill */}
+      <div className="flex items-center gap-2 min-w-0">
         <Link
           to="/dashboard"
-          className="inline-flex items-center gap-1.5 text-[#CBD5E1] hover:text-[#FFFFFF] transition-colors shrink-0"
+          className="inline-flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-primary rounded shrink-0"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Dashboard</span>
+          <span className="w-7 h-7 rounded-[6px] bg-primary text-on-primary inline-flex items-center justify-center">
+            <span
+              className="material-symbols-outlined text-[18px]"
+              aria-hidden="true"
+            >
+              sync_alt
+            </span>
+          </span>
+          <span className="font-title text-[16px] leading-[24px] font-semibold text-on-surface hidden sm:inline">
+            DevSync
+          </span>
         </Link>
 
-        <span className="text-[#475569]">/</span>
-        <span className="font-semibold text-[#FFFFFF] truncate">{projectName}</span>
+        <span className="text-outline-variant select-none hidden md:inline">/</span>
+        <span className="font-stitch-body text-[13px] text-on-surface-variant truncate max-w-[140px] hidden md:inline">
+          {projectName}
+        </span>
 
-        {activePath && (
+        {activeFile && (
           <>
-            <span className="text-[#64748B]">/</span>
-            <span className="font-mono text-[#E2E8F0] truncate">{activePath}</span>
+            <span className="text-outline-variant select-none hidden sm:inline">/</span>
+            <span
+              title={activePath || activeFile.name}
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-container-high text-on-surface border border-outline-variant font-stitch-mono text-[11px] leading-[16px] font-medium shrink-0"
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-primary"
+                aria-hidden="true"
+              />
+              <span className="truncate max-w-[160px]">{activeFile.name}</span>
+            </span>
           </>
         )}
       </div>
 
+      {/* Right: Active Collaborators, IDE Actions & Workspace Exit */}
       <div className="flex items-center gap-2.5 shrink-0">
         {isProjectOwner ? (
           <div
-            className="hidden sm:inline-flex items-center rounded-md bg-[#171C26] border border-[#2E3646] p-0.5 text-[11px]"
+            className="hidden xl:inline-flex items-center rounded-[6px] bg-surface-container-low border border-outline-variant p-0.5 text-[11px]"
             title="Preview workspace role permissions"
           >
             {ROLES.map((item) => {
@@ -108,10 +127,10 @@ export function TopBar() {
                   key={item}
                   type="button"
                   onClick={() => setRole(item)}
-                  className={`px-2 py-0.5 rounded capitalize transition-colors cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-[4px] capitalize transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#2B3344] text-[#FFFFFF] font-semibold shadow-sm'
-                      : 'text-[#CBD5E1] hover:text-[#FFFFFF]'
+                      ? 'bg-surface-container-high text-primary font-semibold'
+                      : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
                   {item}
@@ -120,31 +139,61 @@ export function TopBar() {
             })}
           </div>
         ) : (
-          <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#171C26] border border-[#333C4E] text-[11px] font-medium capitalize text-[#F1F5F9]">
+          <span className="hidden xl:inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-container-low border border-outline-variant text-[11px] font-medium capitalize text-on-surface-variant">
             {role}
           </span>
         )}
 
-        <div className="hidden md:flex items-center -space-x-1.5">
-          {avatarList.slice(0, 5).map((peer) => (
-            <button
-              key={peer.clientId}
-              type="button"
-              onClick={() => setIdentityPromptOpen(true)}
-              title={`${peer.name} (${peer.role}) — click to change your name`}
-              style={{ backgroundColor: peer.color }}
-              className="w-6 h-6 rounded-full border border-[#10131A] flex items-center justify-center text-[10px] font-semibold text-white cursor-pointer hover:ring-2 hover:ring-white/50 transition-shadow"
-            >
-              {getInitials(peer.name)}
-            </button>
-          ))}
-        </div>
+        {/* Active Collaborators Stack + Live Count */}
+        <button
+          type="button"
+          onClick={focusCollaboratorsSidebar}
+          title="View active collaborators"
+          aria-label={`Active collaborators: ${resolvedPeers.length} live`}
+          className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-[8px] hover:bg-surface-container transition-colors cursor-pointer"
+        >
+          <div className="flex -space-x-1.5">
+            {visibleAvatars.map((peer) => {
+              const info = describePeerActivity(peer, localUser.userId, files);
+              return (
+                <span
+                  key={peer.userId}
+                  title={`${peer.name} (${info.activityLabel.toLowerCase()}${
+                    info.viewingFile ? ` · ${info.viewingFile.name}` : ''
+                  })`}
+                  style={
+                    info.isSelf
+                      ? { boxShadow: `0 0 0 1.5px ${peer.color}` }
+                      : { borderColor: peer.color }
+                  }
+                  className={`w-7 h-7 rounded-full border inline-flex items-center justify-center font-stitch-label text-[11px] font-semibold ${
+                    info.isSelf
+                      ? 'bg-primary text-on-primary border-surface-container-lowest'
+                      : info.isIdle
+                        ? 'bg-surface-container text-on-surface-variant border-outline-variant'
+                        : 'bg-surface-container-high text-on-surface border-outline-variant'
+                  }`}
+                >
+                  {getInitials(peer.name)}
+                </span>
+              );
+            })}
+            {overflowCount > 0 && (
+              <span className="w-7 h-7 rounded-full bg-surface-container text-on-surface-variant border border-outline-variant inline-flex items-center justify-center font-stitch-label text-[10px] font-semibold">
+                +{overflowCount}
+              </span>
+            )}
+          </div>
+          <span className="font-stitch-label text-[11px] leading-[14px] font-semibold text-on-surface-variant ml-0.5 hidden sm:inline tabular-nums">
+            {resolvedPeers.length} live
+          </span>
+        </button>
 
         <button
           type="button"
           onClick={() => setQuickOpenVisible(true)}
           title="Quick Open File (Ctrl+K)"
-          className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-[#333C4E] bg-[#181D27] text-[#E2E8F0] hover:text-[#FFFFFF] hover:bg-[#232A38] hover:border-[#52607A] transition-colors cursor-pointer"
+          className="h-8 w-8 inline-flex items-center justify-center rounded-[6px] border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
         >
           <Search className="w-3.5 h-3.5" />
         </button>
@@ -153,7 +202,7 @@ export function TopBar() {
           type="button"
           disabled={role === 'viewer' || !activeFileId || isRunning}
           onClick={() => runActiveFile()}
-          className="h-7 px-3 inline-flex items-center gap-1.5 rounded-md bg-[#22C55E] hover:bg-[#4ADE80] disabled:bg-[#2A3140] disabled:text-[#94A3B8] disabled:opacity-60 disabled:cursor-not-allowed text-[#052E16] text-xs font-semibold shadow-[0_0_16px_rgba(34,197,94,0.22)] disabled:shadow-none transition-all cursor-pointer"
+          className="h-8 px-3 inline-flex items-center gap-1.5 rounded-[6px] bg-primary hover:opacity-90 disabled:bg-surface-container-high disabled:text-outline disabled:opacity-50 disabled:cursor-not-allowed text-on-primary font-stitch-label text-[12px] font-semibold transition-opacity cursor-pointer"
         >
           <Play className="w-3 h-3 fill-current" />
           <span>{isRunning ? 'Running...' : 'Run Code'}</span>
@@ -162,14 +211,14 @@ export function TopBar() {
         <button
           type="button"
           onClick={() => setShareModalOpen(true)}
-          className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#333C4E] bg-[#181D27] hover:bg-[#232A38] hover:border-[#52607A] text-xs font-medium text-[#F8FAFC] transition-colors cursor-pointer"
+          className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-[6px] border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface font-stitch-label text-[12px] font-semibold transition-colors cursor-pointer"
         >
-          <Share2 className="w-3.5 h-3.5 text-[#CBD5E1]" />
-          <span>Share</span>
+          <Share2 className="w-3.5 h-3.5 text-on-surface-variant" />
+          <span className="hidden md:inline">Share</span>
         </button>
 
         {voiceJoined ? (
-          <div className="inline-flex items-center gap-1 rounded-md border border-[#333C4E] bg-[#171C26] px-1.5 py-0.5">
+          <div className="inline-flex items-center gap-1 rounded-[6px] border border-outline-variant bg-surface-container-low px-1.5 py-0.5">
             <button
               type="button"
               disabled={voiceMutedByOwner}
@@ -183,12 +232,12 @@ export function TopBar() {
               }
               className={`h-6 px-2 inline-flex items-center gap-1 rounded text-[11px] font-medium transition-colors ${
                 voiceMutedByOwner
-                  ? 'bg-[#5C1B18]/80 text-[#FAD2CF] cursor-not-allowed opacity-90'
+                  ? 'bg-error-container text-on-error-container cursor-not-allowed opacity-90'
                   : voiceMuted
-                    ? 'bg-[#5C1B18]/70 text-[#FAD2CF] cursor-pointer'
+                    ? 'bg-error-container/80 text-on-error-container cursor-pointer'
                     : voiceSpeaking
-                      ? 'bg-[#1D3B2A] text-[#6EE7B7] cursor-pointer'
-                      : 'bg-[#222938] text-[#F8FAFC] hover:bg-[#2E374B] cursor-pointer'
+                      ? 'bg-success-container text-on-success-container cursor-pointer'
+                      : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest cursor-pointer'
               }`}
             >
               {voiceMuted ? (
@@ -206,14 +255,14 @@ export function TopBar() {
                       : 'Live'}
               </span>
             </button>
-            <span className="px-1 text-[10px] font-mono text-[#E2E8F0]">
+            <span className="px-1 text-[10px] font-stitch-mono text-on-surface-variant tabular-nums">
               {voicePeers.length || 1}
             </span>
             <button
               type="button"
               onClick={() => voiceActions?.leave()}
               title="Leave voice call"
-              className="h-6 w-6 inline-flex items-center justify-center rounded text-[#FB7185] hover:bg-[#5C1B18]/60 cursor-pointer"
+              className="h-6 w-6 inline-flex items-center justify-center rounded text-error hover:bg-error-container/60 cursor-pointer"
             >
               <PhoneOff className="w-3 h-3" />
             </button>
@@ -224,12 +273,27 @@ export function TopBar() {
             disabled={voiceConnecting}
             onClick={() => void voiceActions?.join()}
             title={voiceError || 'Join real-time voice communication'}
-            className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#333C4E] bg-[#181D27] hover:bg-[#232A38] hover:border-[#52607A] disabled:opacity-50 text-xs font-medium text-[#F8FAFC] transition-colors cursor-pointer"
+            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-[6px] border border-outline-variant bg-surface-container-low hover:bg-surface-container disabled:opacity-50 font-stitch-label text-[12px] font-semibold text-on-surface transition-colors cursor-pointer"
           >
-            <Headphones className="w-3.5 h-3.5 text-[#34D399]" />
-            <span>{voiceConnecting ? 'Connecting...' : 'Voice'}</span>
+            <Headphones className="w-3.5 h-3.5 text-success" />
+            <span className="hidden md:inline">
+              {voiceConnecting ? 'Connecting...' : 'Voice'}
+            </span>
           </button>
         )}
+
+        <Link
+          to="/dashboard"
+          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-[6px] border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-stitch-label text-[12px] font-semibold transition-colors"
+        >
+          <span
+            className="material-symbols-outlined text-[16px]"
+            aria-hidden="true"
+          >
+            arrow_back
+          </span>
+          <span className="hidden md:inline">Workspace</span>
+        </Link>
       </div>
     </header>
   );

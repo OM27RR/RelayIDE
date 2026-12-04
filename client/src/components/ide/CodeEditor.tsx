@@ -57,9 +57,9 @@ export function CodeEditor() {
   const editorOptions = useMemo<Monaco.editor.IStandaloneEditorConstructionOptions>(
     () => ({
       readOnly: role === 'viewer',
-      fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontFamily: "'Sometype Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
       fontSize: 13,
-      lineHeight: 21,
+      lineHeight: 22,
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
       automaticLayout: true,
@@ -87,23 +87,23 @@ export function CodeEditor() {
       base: 'vs-dark',
       inherit: true,
       rules: [
-        { token: 'comment', foreground: '94A3B8', fontStyle: 'italic' },
-        { token: 'keyword', foreground: 'C084FC', fontStyle: 'bold' },
-        { token: 'type', foreground: '34D399' },
-        { token: 'identifier', foreground: 'E2E8F0' },
-        { token: 'string', foreground: '6EE7B7' },
-        { token: 'number', foreground: 'FCD34D' },
-        { token: 'delimiter', foreground: 'CBD5E1' },
+        { token: 'comment', foreground: '9AA0A6', fontStyle: 'italic' },
+        { token: 'keyword', foreground: 'E8EAED', fontStyle: 'bold' },
+        { token: 'type', foreground: 'F1F3F4' },
+        { token: 'identifier', foreground: 'BDC1C6' },
+        { token: 'string', foreground: 'A8DAB5' },
+        { token: 'number', foreground: 'FFB59A' },
+        { token: 'delimiter', foreground: '9AA0A6' },
       ],
       colors: {
-        'editor.background': '#0F1219',
-        'editor.foreground': '#F8FAFC',
-        'editor.lineHighlightBackground': '#19202D',
-        'editorLineNumber.foreground': '#64748B',
-        'editorLineNumber.activeForeground': '#FFFFFF',
-        'editorCursor.foreground': '#34D399',
-        'editor.selectionBackground': '#38BDF833',
-        'editorGutter.background': '#0F1219',
+        'editor.background': '#000000',
+        'editor.foreground': '#BDC1C6',
+        'editor.lineHighlightBackground': '#28292C99',
+        'editorLineNumber.foreground': '#9AA0A6',
+        'editorLineNumber.activeForeground': '#F1F3F4',
+        'editorCursor.foreground': '#F1F3F4',
+        'editor.selectionBackground': '#3C404380',
+        'editorGutter.background': '#000000',
       },
     });
     monaco.editor.setTheme('devsync-dark');
@@ -128,8 +128,18 @@ export function CodeEditor() {
       setSelectedCode(m.getValueInRange(sel));
     });
 
+    // Apply latest store role immediately on mount in case role changed while Monaco was loading.
+    editor.updateOptions({
+      readOnly: useWorkspaceStore.getState().role === 'viewer',
+    });
+
     setEditorReady(true);
   };
+
+  useEffect(() => {
+    if (!editorReady) return;
+    editorRef.current?.updateOptions({ readOnly: role === 'viewer' });
+  }, [editorReady, role]);
 
   useEffect(() => {
     if (!editorReady || !activeFile) {
@@ -410,15 +420,17 @@ export function CodeEditor() {
 
   return (
     <div
-      className={`relative flex-1 min-h-0 bg-[#0F1219] ${
+      className={`relative flex-1 min-h-0 bg-black ${
         liveCursorsEnabled ? '' : 'hide-remote-cursors'
       }`}
     >
       {!activeFile && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0F1219] text-xs text-[#F1F5F9]">
-          <span className="font-medium text-[#FFFFFF]">No file open</span>
-          <span className="text-[11px] text-[#CBD5E1]">
-            Create a file from the Explorer to start coding.
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black text-xs text-on-surface-variant">
+          <span className="font-title text-sm font-semibold text-on-surface">
+            No file open
+          </span>
+          <span className="font-stitch-body text-xs text-outline">
+            Create or select a file from the Explorer to start coding together.
           </span>
         </div>
       )}

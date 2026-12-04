@@ -35,25 +35,25 @@ export function BottomPanel() {
   return (
     <section
       style={{ height: bottomCollapsed ? 36 : bottomHeight }}
-      className="shrink-0 rounded-lg border border-[#2C3342] bg-[#0F1219] flex flex-col overflow-hidden"
+      className="shrink-0 border-t border-outline-variant bg-black flex flex-col overflow-hidden"
     >
       {!bottomCollapsed && (
         <div
           onMouseDown={startResize}
           title="Drag to resize panel"
-          className="h-1 cursor-row-resize hover:bg-[#34D399]/50 transition-colors shrink-0"
+          className="h-1 cursor-row-resize hover:bg-primary/40 transition-colors shrink-0"
         />
       )}
 
-      <div className="h-8 shrink-0 border-b border-[#2C3342] bg-[#151923] px-3 flex items-center justify-between select-none">
+      <div className="h-9 shrink-0 border-b border-outline-variant bg-surface-container-lowest px-4 flex items-center justify-between select-none">
         <div className="flex items-center gap-4 text-xs h-full">
           <button
             type="button"
             onClick={() => setBottomTab('output')}
             className={`h-full inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
               bottomTab === 'output' && !bottomCollapsed
-                ? 'border-[#34D399] text-[#FFFFFF] font-medium'
-                : 'border-transparent text-[#CBD5E1] hover:text-[#FFFFFF]'
+                ? 'border-primary text-on-surface font-medium'
+                : 'border-transparent text-on-surface-variant hover:text-on-surface'
             }`}
           >
             <PlayCircle className="w-3.5 h-3.5" />
@@ -65,8 +65,8 @@ export function BottomPanel() {
             onClick={() => setBottomTab('terminal')}
             className={`h-full inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
               bottomTab === 'terminal' && !bottomCollapsed
-                ? 'border-[#34D399] text-[#FFFFFF] font-medium'
-                : 'border-transparent text-[#CBD5E1] hover:text-[#FFFFFF]'
+                ? 'border-primary text-on-surface font-medium'
+                : 'border-transparent text-on-surface-variant hover:text-on-surface'
             }`}
           >
             <TerminalSquare className="w-3.5 h-3.5" />
@@ -78,13 +78,13 @@ export function BottomPanel() {
             onClick={() => setBottomTab('history')}
             className={`h-full inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
               bottomTab === 'history' && !bottomCollapsed
-                ? 'border-[#34D399] text-[#FFFFFF] font-medium'
-                : 'border-transparent text-[#CBD5E1] hover:text-[#FFFFFF]'
+                ? 'border-primary text-on-surface font-medium'
+                : 'border-transparent text-on-surface-variant hover:text-on-surface'
             }`}
           >
             <History className="w-3.5 h-3.5" />
             <span>Execution History</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-[#242B3A] border border-[#364055] text-[10px] text-[#F8FAFC]">
+            <span className="px-1.5 py-0.2 rounded-full bg-surface-container-high border border-outline-variant text-[10px] text-on-surface tabular-nums">
               {executions.length}
             </span>
           </button>
@@ -94,7 +94,7 @@ export function BottomPanel() {
           type="button"
           onClick={toggleBottomCollapsed}
           title={bottomCollapsed ? 'Expand Panel' : 'Collapse Panel'}
-          className="p-1 text-[#CBD5E1] hover:text-[#FFFFFF] cursor-pointer"
+          className="p-1 text-on-surface-variant hover:text-on-surface cursor-pointer"
         >
           {bottomCollapsed ? (
             <ChevronUp className="w-3.5 h-3.5" />

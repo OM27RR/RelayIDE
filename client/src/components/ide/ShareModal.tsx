@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import type { CollaboratorRole } from '@devsync/shared';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { getStoredAuthEmail } from '@/utils/apiClient';
+import { describePeerActivity, resolveOnlinePeers } from '@/utils/onlinePeers';
 
 export function ShareModal() {
   const shareModalOpen = useWorkspaceStore((s) => s.shareModalOpen);
@@ -20,6 +22,9 @@ export function ShareModal() {
   const files = useWorkspaceStore((s) => s.files);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
   const localUser = useWorkspaceStore((s) => s.localUser);
+  const hasJoined = useWorkspaceStore((s) => s.hasJoined);
+  const cursorPosition = useWorkspaceStore((s) => s.cursorPosition);
+  const localTypingStatus = useWorkspaceStore((s) => s.localTypingStatus);
   const projectName = useWorkspaceStore((s) => s.projectName);
   const role = useWorkspaceStore((s) => s.role);
   const actualProjectRole = useWorkspaceStore((s) => s.actualProjectRole);
@@ -52,6 +57,17 @@ export function ShareModal() {
       (role === 'owner' || activeFile.ownerId === localUser.userId),
   );
   const canInvite = actualProjectRole === 'owner';
+  const signedInEmail = getStoredAuthEmail();
+
+  const resolvedOnlinePeers = resolveOnlinePeers({
+    onlinePeers,
+    localUser,
+    hasJoined,
+    role: actualProjectRole,
+    activeFileId,
+    cursorPosition,
+    localTypingStatus,
+  });
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,7 +149,7 @@ export function ShareModal() {
             </div>
           )}
 
-          {canInvite && (
+          {canInvite ? (
             <form onSubmit={(e) => void handleInvite(e)} className="flex gap-2">
               <input
                 type="email"
@@ -163,6 +179,11 @@ export function ShareModal() {
                 {inviting ? 'Inviting...' : 'Invite'}
               </button>
             </form>
+          ) : (
+            <div className="px-3 py-2 rounded bg-[#202124] border border-[#3C4043] text-[11px] text-[#9AA0A6]">
+              Only the project owner can send invitations
+              {signedInEmail ? ` (signed in as ${signedInEmail})` : ''}.
+            </div>
           )}
 
           {feedback && (
@@ -178,12 +199,13 @@ export function ShareModal() {
           )}
 
           <div className="space-y-3 max-h-72 overflow-y-auto">
-            {onlinePeers.length > 0 && (
+            {resolvedOnlinePeers.length > 0 && (
               <div className="space-y-1.5">
                 <div className="text-[10px] font-semibold tracking-wider text-[#9AA0A6]">
-                  ONLINE IN WORKSPACE
+                  ONLINE IN WORKSPACE ({resolvedOnlinePeers.length})
                 </div>
-                {onlinePeers.map((peer) => {
+                {resolvedOnlinePeers.map((peer) => {
+                  const info = describePeerActivity(peer, localUser.userId, files);
                   const isPeerOwner =
                     activeFile && activeFile.ownerId === peer.userId;
                   const isRemoved = Boolean(
@@ -192,12 +214,12 @@ export function ShareModal() {
                   const canRemove =
                     Boolean(activeFile) &&
                     isFileOwner &&
-                    peer.userId !== localUser.userId &&
+                    !info.isSelf &&
                     !isRemoved;
 
                   return (
                     <div
-                      key={peer.clientId}
+                      key={peer.userId}
                       className="px-2.5 py-2 rounded bg-[#202124] border border-[#3C4043] flex items-center justify-between text-xs gap-2"
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -209,24 +231,20 @@ export function ShareModal() {
                           <div className="flex items-center gap-1.5">
                             <span className="text-[#E8EAED] font-medium truncate">
                               {peer.name}
-                              {peer.userId === localUser.userId ? ' (you)' : ''}
+                              {info.isSelf ? ' (you)' : ''}
                             </span>
                             <span
                               className={`text-[10px] font-mono ${
-                                peer.typingStatus === 'typing'
+                                info.isTyping
                                   ? 'text-[#5BB974]'
                                   : 'text-[#9AA0A6]'
                               }`}
                             >
-                              · {peer.typingStatus === 'typing' ? 'typing...' : 'idle'}
+                              · {info.isTyping ? 'typing...' : info.activityLabel.toLowerCase()}
                             </span>
                           </div>
                           <div className="text-[11px] font-mono text-[#9AA0A6] truncate">
-                            {isRemoved
-                              ? 'Removed from this file'
-                              : peer.lineNumber
-                                ? `Ln ${peer.lineNumber}, Col ${peer.column ?? 1}`
-                                : 'Connected'}
+                            {info.locationLabel}
                           </div>
                         </div>
                       </div>
