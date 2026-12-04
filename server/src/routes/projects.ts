@@ -387,10 +387,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (
-      project.ownerId !== authUser.userId &&
-      project.ownerEmail !== authUser.email.toLowerCase()
-    ) {
+    if (!isProjectOwner(project, authUser)) {
       return reply.status(403).send({ error: 'Only the project owner can rename it.' });
     }
     project.name = parsed.data.name;
@@ -411,7 +408,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (project.ownerId !== authUser.userId && project.ownerEmail !== authUser.email.toLowerCase()) {
+    if (!isProjectOwner(project, authUser)) {
       return reply.status(403).send({ error: 'Only the project owner can delete it.' });
     }
     await ProjectFileModel.deleteMany({ projectSlug: project.slug });

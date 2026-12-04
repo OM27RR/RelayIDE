@@ -414,13 +414,20 @@ export function WorkspaceWelcomePage() {
     setProjectError(null);
     try {
       if (getStoredAuthToken()) {
-        await apiFetch(
-          `/api/projects/${encodeURIComponent(item.targetProjectId)}`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify({ name: clean }),
-          },
-        );
+        try {
+          await apiFetch(
+            `/api/projects/${encodeURIComponent(item.targetProjectId)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ name: clean }),
+            },
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (!/project not found/i.test(msg)) {
+            throw err;
+          }
+        }
       }
 
       setProjects((prev) => {
@@ -448,12 +455,19 @@ export function WorkspaceWelcomePage() {
     setProjectError(null);
     try {
       if (getStoredAuthToken()) {
-        await apiFetch(
-          `/api/projects/${encodeURIComponent(item.targetProjectId)}`,
-          {
-            method: 'DELETE',
-          },
-        );
+        try {
+          await apiFetch(
+            `/api/projects/${encodeURIComponent(item.targetProjectId)}`,
+            {
+              method: 'DELETE',
+            },
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (!/project not found/i.test(msg)) {
+            throw err;
+          }
+        }
       }
 
       try {

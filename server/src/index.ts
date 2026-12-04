@@ -44,6 +44,8 @@ await app.register(cors, {
     }
     cb(new Error('Origin not allowed by CORS'), false);
   },
+  methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
 });
 
