@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="devsync-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#090D16" />
+    </linearGradient>
+    <linearGradient id="devsync-accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#devsync-bg)" stroke="url(#devsync-accent)" stroke-width="3" />
+  <!-- Top right-pointing sync arrow -->
+  <path
+    d="M17 24 H43 L36 17 M43 24 L36 31"
+    fill="none"
+    stroke="#F8FAFC"
+    stroke-width="4.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Bottom left-pointing sync arrow -->
+  <path
+    d="M47 40 H21 L28 33 M21 40 L28 47"
+    fill="none"
+    stroke="url(#devsync-accent)"
+    stroke-width="4.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
