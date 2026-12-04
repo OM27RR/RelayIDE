@@ -143,8 +143,8 @@ cp .env.example .env
 Leave unset locally to use Vite's `/api` and `/ws` proxy (`client/vite.config.ts`). For separate-origin production deployments (e.g., Vercel + Render), set:
 
 ```env
-VITE_API_URL=https://devsync-backend.onrender.com
-VITE_WS_URL=wss://devsync-backend.onrender.com/ws
+VITE_API_URL=https://innodev-project-rs1t.onrender.com
+VITE_WS_URL=wss://innodev-project-rs1t.onrender.com/ws
 ```
 
 ---
@@ -187,6 +187,6 @@ docker compose --profile local-db up --build
 
 ## Cloud Deployment
 
-- **Backend (Render):** Configured in `render.yaml` (`npm install --workspace=@devsync/shared --workspace=@devsync/server && npm --workspace=@devsync/server run build`, health check at `/api/health`).
-- **Frontend (Vercel):** Configured in `vercel.json` (`npm --workspace=@devsync/client run build`, output `client/dist`, SPA rewrites to `/index.html`). Set `VITE_API_URL` and `VITE_WS_URL` in Vercel project settings.
+- **Frontend (Vercel):** Live at `https://devsync-ide.vercel.app/` — configured in `vercel.json` (`npm --workspace=@devsync/client run build`, output `client/dist`, SPA rewrites to `/index.html`). Set `VITE_API_URL` and `VITE_WS_URL` in Vercel project settings.
+- **Backend (Render):** Live at `https://innodev-project-rs1t.onrender.com` (health check: `https://innodev-project-rs1t.onrender.com/api/health`) — configured in `render.yaml` (`npm install --workspace=@devsync/shared --workspace=@devsync/server && npm --workspace=@devsync/server run build`).
 - **CI/CD:** `.github/workflows/deploy.yml` triggers Render (`RENDER_DEPLOY_HOOK_URL`) and Vercel (`VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`) deployments on pushes to `feat/full-stack-auth-judge0-docker`.
