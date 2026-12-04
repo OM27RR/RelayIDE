@@ -27,9 +27,9 @@ export function TopBar() {
   const files = useWorkspaceStore((s) => s.files);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
   const role = useWorkspaceStore((s) => s.role);
+  const actualProjectRole = useWorkspaceStore((s) => s.actualProjectRole);
   const setRole = useWorkspaceStore((s) => s.setRole);
   const localUser = useWorkspaceStore((s) => s.localUser);
-  const collaborators = useWorkspaceStore((s) => s.collaborators);
   const hasJoined = useWorkspaceStore((s) => s.hasJoined);
   const onlinePeers = useWorkspaceStore((s) => s.onlinePeers);
   const isRunning = useWorkspaceStore((s) => s.isRunning);
@@ -39,6 +39,7 @@ export function TopBar() {
   const setIdentityPromptOpen = useWorkspaceStore((s) => s.setIdentityPromptOpen);
   const voiceJoined = useWorkspaceStore((s) => s.voiceJoined);
   const voiceMuted = useWorkspaceStore((s) => s.voiceMuted);
+  const voiceMutedByOwner = useWorkspaceStore((s) => s.voiceMutedByOwner);
   const voiceSpeaking = useWorkspaceStore((s) => s.voiceSpeaking);
   const voiceConnecting = useWorkspaceStore((s) => s.voiceConnecting);
   const voiceError = useWorkspaceStore((s) => s.voiceError);
@@ -70,9 +71,7 @@ export function TopBar() {
     return true;
   });
 
-  const isProjectOwner =
-    role === 'owner' ||
-    collaborators.some((c) => c.userId === localUser.userId && c.role === 'owner');
+  const isProjectOwner = actualProjectRole === 'owner';
 
   return (
     <header className="h-11 shrink-0 border-b border-[#3C4043] bg-[#28292C] px-3 flex items-center justify-between gap-3 select-none">
@@ -173,14 +172,23 @@ export function TopBar() {
           <div className="inline-flex items-center gap-1 rounded-md border border-[#3C4043] bg-[#202124] px-1.5 py-0.5">
             <button
               type="button"
+              disabled={voiceMutedByOwner}
               onClick={() => voiceActions?.toggleMute()}
-              title={voiceMuted ? 'Unmute microphone' : 'Mute microphone'}
-              className={`h-6 px-2 inline-flex items-center gap-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                voiceMuted
-                  ? 'bg-[#5C1B18]/70 text-[#FAD2CF]'
-                  : voiceSpeaking
-                    ? 'bg-[#1D3B2A] text-[#81C995]'
-                    : 'bg-[#28292C] text-[#E8EAED] hover:bg-[#35363A]'
+              title={
+                voiceMutedByOwner
+                  ? 'Muted by project owner — only the owner can unmute you'
+                  : voiceMuted
+                    ? 'Unmute microphone'
+                    : 'Mute microphone'
+              }
+              className={`h-6 px-2 inline-flex items-center gap-1 rounded text-[11px] font-medium transition-colors ${
+                voiceMutedByOwner
+                  ? 'bg-[#5C1B18]/80 text-[#FAD2CF] cursor-not-allowed opacity-90'
+                  : voiceMuted
+                    ? 'bg-[#5C1B18]/70 text-[#FAD2CF] cursor-pointer'
+                    : voiceSpeaking
+                      ? 'bg-[#1D3B2A] text-[#81C995] cursor-pointer'
+                      : 'bg-[#28292C] text-[#E8EAED] hover:bg-[#35363A] cursor-pointer'
               }`}
             >
               {voiceMuted ? (
@@ -188,7 +196,15 @@ export function TopBar() {
               ) : (
                 <Mic className="w-3 h-3" />
               )}
-              <span>{voiceMuted ? 'Muted' : voiceSpeaking ? 'Speaking' : 'Live'}</span>
+              <span>
+                {voiceMutedByOwner
+                  ? 'Owner Muted'
+                  : voiceMuted
+                    ? 'Muted'
+                    : voiceSpeaking
+                      ? 'Speaking'
+                      : 'Live'}
+              </span>
             </button>
             <span className="px-1 text-[10px] font-mono text-[#BDC1C6]">
               {voicePeers.length || 1}

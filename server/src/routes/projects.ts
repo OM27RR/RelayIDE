@@ -387,7 +387,10 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!project) {
       return reply.status(404).send({ error: 'Project not found.' });
     }
-    if (project.ownerId !== authUser.userId) {
+    if (
+      project.ownerId !== authUser.userId &&
+      project.ownerEmail !== authUser.email.toLowerCase()
+    ) {
       return reply.status(403).send({ error: 'Only the project owner can rename it.' });
     }
     project.name = parsed.data.name;
@@ -568,6 +571,15 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     if (!target) {
       return reply.status(404).send({ error: 'Collaborator not found.' });
     }
+    if (
+      target.userId === project.ownerId ||
+      target.email.toLowerCase() === project.ownerEmail
+    ) {
+      return reply.status(400).send({ error: 'Cannot change the project owner role.' });
+    }
+    if (parsed.data.role === 'owner') {
+      return reply.status(400).send({ error: 'Collaborators can only be assigned Editor or Viewer.' });
+    }
     target.role = parsed.data.role;
     await project.save();
     return reply.send({ project: serializeProject(project) });
@@ -704,6 +716,21 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     }
 
     const { node, content } = parsed.data;
+    const existingNode = await ProjectFileModel.findOne({
+      projectSlug: project.slug,
+      nodeId: node.id,
+    }).lean();
+    if (
+      existingNode &&
+      existingNode.ownerId &&
+      existingNode.ownerId !== authUser.userId &&
+      userRole !== 'owner'
+    ) {
+      return reply.status(403).send({
+        error: 'Only the project owner or file creator can modify file metadata or permissions.',
+      });
+    }
+
     const setFields: Record<string, unknown> = {
       projectSlug: project.slug,
       nodeId: node.id,
@@ -857,8 +884,19 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     }
 
     const allNodes = await ProjectFileModel.find({ projectSlug: project.slug })
-      .select('nodeId parentId')
+      .select('nodeId parentId ownerId')
       .lean();
+    const targetNode = allNodes.find((n) => n.nodeId === nodeId);
+    if (
+      targetNode &&
+      targetNode.ownerId &&
+      targetNode.ownerId !== authUser.userId &&
+      userRole !== 'owner'
+    ) {
+      return reply.status(403).send({
+        error: 'Only the project owner or file creator can delete this item.',
+      });
+    }
     const toRemove = new Set<string>([nodeId]);
     let added = true;
     while (added) {

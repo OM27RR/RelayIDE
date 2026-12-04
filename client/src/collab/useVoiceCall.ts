@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { VoiceParticipant } from '@devsync/shared';
 import { getYjsWsUrl } from '@/collab/yjsClient';
+import { getStoredAuthToken } from '@/utils/apiClient';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 const ICE_SERVERS: RTCConfiguration = {
@@ -20,6 +21,8 @@ type ServerVoiceMessage =
   | { type: 'peers'; peers: VoiceParticipant[] }
   | { type: 'peer-joined'; peer: VoiceParticipant }
   | { type: 'peer-left'; userId: string }
+  | { type: 'force-mute'; muted: boolean; byName?: string }
+  | { type: 'error'; message?: string }
   | {
       type: 'signal';
       fromUserId: string;
@@ -45,6 +48,7 @@ export function useVoiceCall(): void {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const vadTimerRef = useRef<number | null>(null);
   const mutedRef = useRef(false);
+  const mutedByOwnerRef = useRef(false);
   const speakingRef = useRef(false);
 
   const closePeerEntry = useCallback((remoteUserId: string) => {
@@ -85,10 +89,12 @@ export function useVoiceCall(): void {
     }
 
     mutedRef.current = false;
+    mutedByOwnerRef.current = false;
     speakingRef.current = false;
     setVoiceState({
       voiceJoined: false,
       voiceMuted: false,
+      voiceMutedByOwner: false,
       voiceSpeaking: false,
       voiceConnecting: false,
       voicePeers: [],
@@ -269,15 +275,18 @@ export function useVoiceCall(): void {
 
     localStreamRef.current = stream;
     mutedRef.current = false;
+    mutedByOwnerRef.current = false;
     speakingRef.current = false;
     startVadMonitor(stream);
 
     const wsBase = getYjsWsUrl().replace(/\/+$/, '');
+    const token = getStoredAuthToken();
     const params = new URLSearchParams({
       projectId: state.projectId,
       userId: state.localUser.userId,
       name: state.localUser.name,
       color: state.localUser.color,
+      ...(token ? { token } : {}),
     });
     const ws = new WebSocket(`${wsBase}/voice?${params.toString()}`);
     wsRef.current = ws;
@@ -286,16 +295,47 @@ export function useVoiceCall(): void {
       setVoiceState({
         voiceJoined: true,
         voiceConnecting: false,
-        voiceMuted: false,
+        voiceMuted: mutedRef.current,
+        voiceMutedByOwner: mutedByOwnerRef.current,
         voiceError: null,
       });
-      sendSignalState(false, false);
+      sendSignalState(mutedRef.current, false);
     };
 
     ws.onmessage = async (event) => {
       try {
         const msg = JSON.parse(String(event.data)) as ServerVoiceMessage;
         const myId = useWorkspaceStore.getState().localUser.userId;
+
+        if (msg.type === 'error') {
+          setVoiceState({
+            voiceError: msg.message || 'Voice action denied.',
+          });
+          return;
+        }
+
+        if (msg.type === 'force-mute') {
+          const forcedMute = Boolean(msg.muted);
+          mutedByOwnerRef.current = forcedMute;
+          mutedRef.current = forcedMute;
+          if (forcedMute) {
+            speakingRef.current = false;
+          }
+          if (localStreamRef.current) {
+            localStreamRef.current.getAudioTracks().forEach((track) => {
+              track.enabled = !forcedMute;
+            });
+          }
+          setVoiceState({
+            voiceMuted: forcedMute,
+            voiceMutedByOwner: forcedMute,
+            voiceSpeaking: forcedMute ? false : speakingRef.current,
+            voiceError: forcedMute
+              ? `Muted by ${msg.byName || 'Project Owner'}.`
+              : null,
+          });
+          return;
+        }
 
         if (msg.type === 'peers') {
           setVoiceState({ voicePeers: msg.peers });
@@ -384,6 +424,14 @@ export function useVoiceCall(): void {
   ]);
 
   const toggleMute = useCallback(() => {
+    if (mutedByOwnerRef.current) {
+      setVoiceState({
+        voiceMuted: true,
+        voiceMutedByOwner: true,
+        voiceError: 'You were muted by the project owner and cannot unmute yourself.',
+      });
+      return;
+    }
     const nextMuted = !mutedRef.current;
     mutedRef.current = nextMuted;
     if (localStreamRef.current) {
@@ -401,12 +449,36 @@ export function useVoiceCall(): void {
     sendSignalState(nextMuted, nextMuted ? false : speakingRef.current);
   }, [sendSignalState, setVoiceState]);
 
+  const moderateMute = useCallback(
+    (targetUserId: string, muted: boolean) => {
+      const state = useWorkspaceStore.getState();
+      if (state.actualProjectRole !== 'owner') {
+        setVoiceState({
+          voiceError: 'Only the project owner can mute other participants.',
+        });
+        return;
+      }
+      if (!targetUserId || targetUserId === state.localUser.userId) return;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'moderate-mute',
+            targetUserId,
+            muted,
+          }),
+        );
+      }
+    },
+    [setVoiceState],
+  );
+
   useEffect(() => {
-    setVoiceActions({ join, leave, toggleMute });
+    setVoiceActions({ join, leave, toggleMute, moderateMute });
     return () => {
       setVoiceActions(null);
     };
-  }, [join, leave, setVoiceActions, toggleMute]);
+  }, [join, leave, moderateMute, setVoiceActions, toggleMute]);
 
   // Leave active voice room cleanly on project change or page unmount
   useEffect(() => {

@@ -52,7 +52,8 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
   const isExpanded = expandedFolderIds.includes(node.id);
   const isActive = activeFileId === node.id;
   const isNodeOwner = !node.ownerId || node.ownerId === localUser.userId;
-  const canDelete = role !== 'viewer' && isNodeOwner;
+  const canManageNode =
+    role === 'owner' || (role === 'editor' && isNodeOwner);
   const isPrivate = node.visibility === 'private';
   const children = isFolder
     ? sortNodes(
@@ -140,12 +141,16 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
           ) : (
             <span
               onDoubleClick={(e) => {
-                if (role === 'viewer') return;
+                if (!canManageNode) return;
                 e.stopPropagation();
                 setRenameDraft(node.name);
                 setIsRenaming(true);
               }}
-              title={role === 'viewer' ? node.name : `${node.name} (double-click to rename)`}
+              title={
+                canManageNode
+                  ? `${node.name} (double-click to rename)`
+                  : node.name
+              }
               className="truncate"
             >
               {node.name}
@@ -154,7 +159,7 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
-          {isNodeOwner && role !== 'viewer' && (
+          {canManageNode && (
             <button
               type="button"
               title={
@@ -205,7 +210,7 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
               </button>
             </>
           )}
-          {role !== 'viewer' && !isRenaming && (
+          {canManageNode && !isRenaming && (
             <button
               type="button"
               title={`Rename ${node.name}`}
@@ -219,7 +224,7 @@ function SidebarTreeNode({ node, depth }: { node: FileNode; depth: number }) {
               <Pencil className="w-3 h-3" />
             </button>
           )}
-          {canDelete && (
+          {canManageNode && (
             <button
               type="button"
               title={`Delete ${node.name}`}
@@ -285,6 +290,7 @@ export function FileExplorer() {
   const onlinePeers = useWorkspaceStore((s) => s.onlinePeers);
   const collaborators = useWorkspaceStore((s) => s.collaborators);
   const role = useWorkspaceStore((s) => s.role);
+  const actualProjectRole = useWorkspaceStore((s) => s.actualProjectRole);
   const defaultNewFileVisibility = useWorkspaceStore(
     (s) => s.defaultNewFileVisibility,
   );
@@ -298,6 +304,7 @@ export function FileExplorer() {
   const claimFileOwnership = useWorkspaceStore((s) => s.claimFileOwnership);
   const voiceJoined = useWorkspaceStore((s) => s.voiceJoined);
   const voiceMuted = useWorkspaceStore((s) => s.voiceMuted);
+  const voiceMutedByOwner = useWorkspaceStore((s) => s.voiceMutedByOwner);
   const voiceConnecting = useWorkspaceStore((s) => s.voiceConnecting);
   const voiceError = useWorkspaceStore((s) => s.voiceError);
   const voicePeers = useWorkspaceStore((s) => s.voicePeers);
@@ -314,7 +321,9 @@ export function FileExplorer() {
   );
   const activeFile = accessibleFiles.find((f) => f.id === activeFileId) ?? null;
   const isActiveFileOwner = Boolean(
-    activeFile && activeFile.ownerId === localUser.userId,
+    activeFile &&
+      role !== 'viewer' &&
+      (role === 'owner' || activeFile.ownerId === localUser.userId),
   );
   const rootNodes = sortNodes(
     accessibleFiles.filter((f) => f.parentId === null),
@@ -515,10 +524,26 @@ export function FileExplorer() {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    disabled={voiceMutedByOwner}
                     onClick={() => voiceActions?.toggleMute()}
-                    className="px-2 py-0.5 rounded bg-[#28292C] border border-[#3C4043] text-[10px] text-[#E8EAED] hover:bg-[#35363A] cursor-pointer"
+                    title={
+                      voiceMutedByOwner
+                        ? 'Muted by project owner — only the owner can unmute you'
+                        : voiceMuted
+                          ? 'Unmute microphone'
+                          : 'Mute microphone'
+                    }
+                    className={`px-2 py-0.5 rounded border text-[10px] ${
+                      voiceMutedByOwner
+                        ? 'bg-[#5C1B18]/70 border-[#F28B82]/40 text-[#FAD2CF] cursor-not-allowed'
+                        : 'bg-[#28292C] border-[#3C4043] text-[#E8EAED] hover:bg-[#35363A] cursor-pointer'
+                    }`}
                   >
-                    {voiceMuted ? 'Unmute' : 'Mute'}
+                    {voiceMutedByOwner
+                      ? 'Owner Muted'
+                      : voiceMuted
+                        ? 'Unmute'
+                        : 'Mute'}
                   </button>
                   <button
                     type="button"
@@ -547,31 +572,82 @@ export function FileExplorer() {
 
             {voicePeers.length > 0 && (
               <div className="space-y-1">
-                {voicePeers.map((vp) => (
-                  <div
-                    key={vp.userId}
-                    className="flex items-center justify-between text-[11px] px-1.5 py-1 rounded bg-[#28292C] border border-[#3C4043]"
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        style={{ backgroundColor: vp.color }}
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          vp.speaking ? 'ring-2 ring-[#81C995]' : ''
-                        }`}
-                      />
-                      <span className="text-[#E8EAED] truncate">{vp.name}</span>
-                    </span>
-                    {vp.muted ? (
-                      <MicOff className="w-3 h-3 text-[#F28B82] shrink-0" />
-                    ) : (
-                      <Mic
-                        className={`w-3 h-3 shrink-0 ${
-                          vp.speaking ? 'text-[#81C995]' : 'text-[#9AA0A6]'
-                        }`}
-                      />
-                    )}
-                  </div>
-                ))}
+                {voicePeers.map((vp) => {
+                  const canModeratePeer =
+                    actualProjectRole === 'owner' && vp.userId !== localUser.userId;
+                  return (
+                    <div
+                      key={vp.userId}
+                      className="flex items-center justify-between text-[11px] px-1.5 py-1 rounded bg-[#28292C] border border-[#3C4043] gap-1.5"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          style={{ backgroundColor: vp.color }}
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            vp.speaking ? 'ring-2 ring-[#81C995]' : ''
+                          }`}
+                        />
+                        <span className="text-[#E8EAED] truncate">
+                          {vp.name}
+                          {vp.userId === localUser.userId ? ' (you)' : ''}
+                        </span>
+                        {vp.isOwner && (
+                          <span className="px-1 py-0.2 rounded bg-[#35363A] text-[9px] text-[#F1F3F4] shrink-0">
+                            Owner
+                          </span>
+                        )}
+                      </span>
+
+                      <span className="flex items-center gap-1 shrink-0">
+                        {vp.mutedByOwner && (
+                          <span
+                            title="Muted by project owner"
+                            className="text-[9px] text-[#F28B82]"
+                          >
+                            Locked
+                          </span>
+                        )}
+                        {canModeratePeer ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              voiceActions?.moderateMute(vp.userId, !vp.muted)
+                            }
+                            title={
+                              vp.muted
+                                ? `Unmute ${vp.name}`
+                                : `Mute ${vp.name} (owner)`
+                            }
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition-colors ${
+                              vp.muted
+                                ? 'bg-[#5C1B18]/70 text-[#FAD2CF] hover:bg-[#5C1B18]'
+                                : 'bg-[#303134] text-[#BDC1C6] hover:text-[#F28B82] hover:bg-[#5C1B18]/40'
+                            }`}
+                          >
+                            {vp.muted ? (
+                              <MicOff className="w-3 h-3" />
+                            ) : (
+                              <Mic
+                                className={`w-3 h-3 ${
+                                  vp.speaking ? 'text-[#81C995]' : ''
+                                }`}
+                              />
+                            )}
+                            <span>{vp.muted ? 'Unmute' : 'Mute'}</span>
+                          </button>
+                        ) : vp.muted ? (
+                          <MicOff className="w-3 h-3 text-[#F28B82] shrink-0" />
+                        ) : (
+                          <Mic
+                            className={`w-3 h-3 shrink-0 ${
+                              vp.speaking ? 'text-[#81C995]' : 'text-[#9AA0A6]'
+                            }`}
+                          />
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -588,7 +664,7 @@ export function FileExplorer() {
                     : 'No owner assigned'}
                 </div>
               </div>
-              {!activeFile.ownerId && (
+              {!activeFile.ownerId && role !== 'viewer' && (
                 <button
                   type="button"
                   onClick={() => claimFileOwnership(activeFile.id)}
@@ -654,18 +730,22 @@ export function FileExplorer() {
 
                       <div className="flex items-center gap-1 shrink-0">
                         <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] ${
-                            isPeerOwner
-                              ? 'bg-[#35363A] text-[#F1F3F4]'
+                          className={`px-1.5 py-0.5 rounded capitalize text-[10px] ${
+                            peer.role === 'owner'
+                              ? 'bg-[#35363A] text-[#F1F3F4] font-medium'
                               : 'bg-[#303134] text-[#BDC1C6]'
                           }`}
                         >
-                          {activeFile
-                            ? isPeerOwner
-                              ? 'Owner'
-                              : 'Member'
-                            : peer.role}
+                          {peer.role}
                         </span>
+                        {isPeerOwner && activeFile && (
+                          <span
+                            title="Created this file"
+                            className="px-1 py-0.5 rounded bg-[#202124] border border-[#3C4043] text-[9px] text-[#9AA0A6]"
+                          >
+                            Author
+                          </span>
+                        )}
 
                         {canRemove && activeFile && (
                           <button

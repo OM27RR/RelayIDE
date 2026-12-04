@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
-import type { FileNode } from '@devsync/shared';
+import type { CollaboratorRole, FileNode } from '@devsync/shared';
 import { getYjsWsUrl } from '@/collab/yjsClient';
+import { getStoredAuthEmail } from '@/utils/apiClient';
 import { useWorkspaceStore, type OnlinePeer } from '@/stores/useWorkspaceStore';
 
 /** Syncs the workspace file tree and live collaborator presence over Yjs WebSockets. */
@@ -10,7 +11,7 @@ export function useWorkspaceSync(): void {
   const projectId = useWorkspaceStore((s) => s.projectId);
   const localUser = useWorkspaceStore((s) => s.localUser);
   const hasJoined = useWorkspaceStore((s) => s.hasJoined);
-  const role = useWorkspaceStore((s) => s.role);
+  const actualProjectRole = useWorkspaceStore((s) => s.actualProjectRole);
   const activeFileId = useWorkspaceStore((s) => s.activeFileId);
   const cursorPosition = useWorkspaceStore((s) => s.cursorPosition);
   const localTypingStatus = useWorkspaceStore((s) => s.localTypingStatus);
@@ -26,12 +27,45 @@ export function useWorkspaceSync(): void {
       ydoc,
     );
     const filesMap = ydoc.getMap<FileNode>('files');
+    const rolesMap = ydoc.getMap<string>('roles');
+    const mountedAt = Date.now();
+    let lastAppliedRoleTs = 0;
 
     ydocRef.current = ydoc;
     providerRef.current = provider;
 
     const syncFilesToStore = () => {
       useWorkspaceStore.getState().setFilesFromYjs(Array.from(filesMap.values()));
+    };
+
+    const syncRolesToStore = () => {
+      const state = useWorkspaceStore.getState();
+      const myId = state.localUser.userId;
+      const myEmail = (getStoredAuthEmail() || '').trim().toLowerCase();
+      const candidates = [
+        myId ? rolesMap.get(myId) : undefined,
+        myEmail ? rolesMap.get(myEmail) : undefined,
+      ];
+      for (const raw of candidates) {
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as {
+            role?: CollaboratorRole | 'revoked';
+            updatedAt?: number;
+          };
+          if (
+            parsed.role &&
+            typeof parsed.updatedAt === 'number' &&
+            parsed.updatedAt >= mountedAt - 2000 &&
+            parsed.updatedAt > lastAppliedRoleTs
+          ) {
+            lastAppliedRoleTs = parsed.updatedAt;
+            state.applyLiveRoleUpdate(parsed.role);
+          }
+        } catch {
+          // Ignore malformed role update entry
+        }
+      }
     };
 
     const syncPeersToStore = () => {
@@ -70,6 +104,7 @@ export function useWorkspaceSync(): void {
     window.addEventListener('beforeunload', clearAwareness);
 
     filesMap.observe(syncFilesToStore);
+    rolesMap.observe(syncRolesToStore);
     provider.awareness.on('change', syncPeersToStore);
     provider.on('sync', (isSynced: boolean) => {
       if (isSynced) syncFilesToStore();
@@ -86,6 +121,15 @@ export function useWorkspaceSync(): void {
           ids.forEach((id) => filesMap.delete(id));
         });
       },
+      setCollaboratorRole: (targetKey, nextRole) => {
+        if (!targetKey) return;
+        ydoc.transact(() => {
+          rolesMap.set(
+            targetKey,
+            JSON.stringify({ role: nextRole, updatedAt: Date.now() }),
+          );
+        });
+      },
     });
 
     return () => {
@@ -93,6 +137,7 @@ export function useWorkspaceSync(): void {
       clearAwareness();
       useWorkspaceStore.getState().setYjsBridge(null);
       filesMap.unobserve(syncFilesToStore);
+      rolesMap.unobserve(syncRolesToStore);
       provider.awareness.off('change', syncPeersToStore);
       provider.destroy();
       ydoc.destroy();
@@ -108,7 +153,7 @@ export function useWorkspaceSync(): void {
       userId: localUser.userId,
       name: localUser.name,
       color: localUser.color,
-      role,
+      role: actualProjectRole,
       activeFileId,
       lineNumber: cursorPosition.lineNumber,
       column: cursorPosition.column,
@@ -117,7 +162,7 @@ export function useWorkspaceSync(): void {
   }, [
     hasJoined,
     localUser,
-    role,
+    actualProjectRole,
     activeFileId,
     cursorPosition.lineNumber,
     cursorPosition.column,

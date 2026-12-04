@@ -3,7 +3,9 @@ import { z } from 'zod';
 import type { ExecutionRecord, SupportedLanguage } from '@devsync/shared';
 import { isDatabaseConnected } from '../db/connect.js';
 import { ExecutionModel } from '../models/Execution.js';
+import { ProjectModel } from '../models/Project.js';
 import { executeWithDocker } from '../services/dockerExecutor.js';
+import { getRequestUser } from '../utils/auth.js';
 import {
   executeWithLocalFallback,
   executeWithWandboxFallback,
@@ -235,6 +237,30 @@ export async function registerExecuteRoutes(app: FastifyInstance): Promise<void>
 
     const { projectId, userId, userName, filePath, language, sourceCode, stdin } =
       parsed.data;
+
+    if (isDatabaseConnected()) {
+      const project = await ProjectModel.findOne({ slug: projectId }).lean();
+      if (project) {
+        const authUser = getRequestUser(req);
+        if (!authUser) {
+          return reply.status(401).send({ error: 'Please sign in to run code.' });
+        }
+        const lower = authUser.email.toLowerCase();
+        const isOwner =
+          project.ownerId === authUser.userId || project.ownerEmail === lower;
+        const collab = project.collaborators?.find(
+          (c) =>
+            c.status !== 'pending' &&
+            (c.userId === authUser.userId || c.email.toLowerCase() === lower),
+        );
+        if (!isOwner && (!collab || collab.role === 'viewer')) {
+          return reply.status(403).send({
+            error: 'Viewers have read-only access and cannot execute code.',
+          });
+        }
+      }
+    }
+
     const cfg = getJudge0Config();
     const startedAt = Date.now();
 

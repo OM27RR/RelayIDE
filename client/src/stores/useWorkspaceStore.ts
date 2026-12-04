@@ -51,6 +51,7 @@ export interface OnlinePeer {
 interface WorkspaceYjsBridge {
   upsertFile: (node: FileNode) => void;
   deleteFiles: (ids: string[]) => void;
+  setCollaboratorRole: (targetKey: string, role: CollaboratorRole | 'revoked') => void;
 }
 
 interface CursorPosition {
@@ -65,6 +66,7 @@ interface WorkspaceState {
   hasJoined: boolean;
   identityPromptOpen: boolean;
   role: CollaboratorRole;
+  actualProjectRole: CollaboratorRole;
   collaborators: ProjectCollaborator[];
   onlinePeers: OnlinePeer[];
   collabStatus: CollabConnectionStatus;
@@ -106,6 +108,7 @@ interface WorkspaceState {
   aiSuggesting: boolean;
   voiceJoined: boolean;
   voiceMuted: boolean;
+  voiceMutedByOwner: boolean;
   voiceSpeaking: boolean;
   voiceConnecting: boolean;
   voiceError: string | null;
@@ -114,6 +117,7 @@ interface WorkspaceState {
     join: () => Promise<void>;
     leave: () => void;
     toggleMute: () => void;
+    moderateMute: (targetUserId: string, muted: boolean) => void;
   } | null;
 
   setLocalUser: (patch: Partial<LocalCollabUser>) => void;
@@ -135,6 +139,8 @@ interface WorkspaceState {
   claimFileOwnership: (fileId: string) => void;
   dismissRemovalNotice: () => void;
   setRole: (role: CollaboratorRole) => void;
+  setActualProjectRole: (role: CollaboratorRole) => void;
+  applyLiveRoleUpdate: (nextRole: CollaboratorRole | 'revoked') => void;
   setActivityTab: (tab: ActivityTab) => void;
   toggleSidebar: () => void;
   toggleFolder: (folderId: string) => void;
@@ -188,6 +194,7 @@ interface WorkspaceState {
     patch: Partial<{
       voiceJoined: boolean;
       voiceMuted: boolean;
+      voiceMutedByOwner: boolean;
       voiceSpeaking: boolean;
       voiceConnecting: boolean;
       voiceError: string | null;
@@ -199,6 +206,7 @@ interface WorkspaceState {
       join: () => Promise<void>;
       leave: () => void;
       toggleMute: () => void;
+      moderateMute: (targetUserId: string, muted: boolean) => void;
     } | null,
   ) => void;
 }
@@ -393,7 +401,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
   hasJoined: storedUser !== null,
   identityPromptOpen: storedUser === null,
-  role: 'owner',
+  role: getStoredAuthToken() ? 'viewer' : 'owner',
+  actualProjectRole: getStoredAuthToken() ? 'viewer' : 'owner',
   collaborators: INITIAL_COLLABORATORS,
   onlinePeers: [],
   collabStatus: 'connecting',
@@ -433,6 +442,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   aiSuggesting: false,
   voiceJoined: false,
   voiceMuted: false,
+  voiceMutedByOwner: false,
   voiceSpeaking: false,
   voiceConnecting: false,
   voiceError: null,
@@ -465,9 +475,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const firstFile = cachedFiles.find((f) => f.type === 'file') ?? null;
     const nextName =
       cleanId === INITIAL_PROJECT.id ? INITIAL_PROJECT.name : cleanId;
+    const hasAuth = Boolean(getStoredAuthToken());
     set({
       projectId: cleanId,
       projectName: nextName,
+      role: hasAuth ? 'viewer' : 'owner',
+      actualProjectRole: hasAuth ? 'viewer' : 'owner',
+      collaborators: [],
       files: cachedFiles,
       fileContents: cachedContents,
       pendingTemplates: {},
@@ -549,11 +563,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         const derivedRole: CollaboratorRole = isOwner
           ? 'owner'
           : myCollab?.role ?? 'viewer';
-        set({
+        set((state) => ({
           projectName: projRes.project.name || cleanId,
-          collaborators: projRes.project.collaborators ?? get().collaborators,
-          role: derivedRole,
-        });
+          collaborators: projRes.project.collaborators ?? state.collaborators,
+          actualProjectRole: derivedRole,
+          role:
+            derivedRole === 'owner' && state.actualProjectRole === 'owner'
+              ? state.role
+              : derivedRole,
+        }));
       }
     } catch {
       // Project may be local-only or offline
@@ -733,9 +751,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   removeMemberFromFile: (fileId, targetUserId) => {
-    const { files, localUser, yjsBridge } = get();
+    const { files, localUser, role, yjsBridge } = get();
+    if (role === 'viewer') return;
     const target = files.find((f) => f.id === fileId);
-    if (!target || target.ownerId !== localUser.userId) return;
+    if (!target || (role !== 'owner' && target.ownerId !== localUser.userId)) {
+      return;
+    }
     if (targetUserId === target.ownerId) return;
 
     const existingRemoved = target.removedUserIds ?? [];
@@ -755,9 +776,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   restoreMemberToFile: (fileId, targetUserId) => {
-    const { files, localUser, yjsBridge } = get();
+    const { files, localUser, role, yjsBridge } = get();
+    if (role === 'viewer') return;
     const target = files.find((f) => f.id === fileId);
-    if (!target || target.ownerId !== localUser.userId) return;
+    if (!target || (role !== 'owner' && target.ownerId !== localUser.userId)) {
+      return;
+    }
 
     const updated: FileNode = {
       ...target,
@@ -773,7 +797,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   claimFileOwnership: (fileId) => {
-    const { files, localUser, yjsBridge } = get();
+    const { files, localUser, role, yjsBridge } = get();
+    if (role === 'viewer') return;
     const target = files.find((f) => f.id === fileId);
     if (!target || target.ownerId) return;
 
@@ -794,7 +819,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   dismissRemovalNotice: () => set({ removalNotice: null }),
 
-  setRole: (role) => set({ role }),
+  setRole: (role) =>
+    set((state) => (state.actualProjectRole === 'owner' ? { role } : state)),
+
+  setActualProjectRole: (actualProjectRole) =>
+    set({ actualProjectRole, role: actualProjectRole }),
+
+  applyLiveRoleUpdate: (nextRole) => {
+    if (nextRole === 'revoked') {
+      set({
+        role: 'viewer',
+        actualProjectRole: 'viewer',
+        removalNotice: 'Your access to this project was revoked by the owner.',
+      });
+      void get().loadProjectWorkspace(get().projectId);
+      return;
+    }
+    set((state) => ({
+      actualProjectRole: nextRole,
+      role:
+        state.actualProjectRole === 'owner' && nextRole === 'owner'
+          ? state.role
+          : nextRole,
+    }));
+    void get().loadProjectWorkspace(get().projectId);
+  },
 
   setActivityTab: (tab) =>
     set((state) => ({
@@ -941,7 +990,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { files, localUser, role, projectId, yjsBridge, fileContents } = get();
     if (role === 'viewer') return;
     const target = files.find((f) => f.id === nodeId);
-    if (!target || (target.ownerId && target.ownerId !== localUser.userId)) return;
+    const isNodeOwner = !target?.ownerId || target.ownerId === localUser.userId;
+    if (!target || (role !== 'owner' && !isNodeOwner)) return;
 
     const nextVisibility: FileNodeVisibility =
       target.visibility === 'private' ? 'shared' : 'private';
@@ -967,10 +1017,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   renameNode: (nodeId, rawNewName) => {
     const clean = rawNewName.trim();
-    const { role, files, yjsBridge, projectId } = get();
+    const { role, localUser, files, yjsBridge, projectId } = get();
     if (!clean || role === 'viewer') return;
     const target = files.find((f) => f.id === nodeId);
-    if (!target || target.name === clean) return;
+    const isNodeOwner = !target?.ownerId || target.ownerId === localUser.userId;
+    if (!target || target.name === clean || (role !== 'owner' && !isNodeOwner)) {
+      return;
+    }
 
     const meta = target.type === 'file' ? getLanguageMeta(clean) : null;
     const updated: FileNode = {
@@ -999,8 +1052,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   deleteNode: (nodeId) => {
-    if (get().role === 'viewer') return;
-    const { projectId, files, yjsBridge } = get();
+    const { role, localUser, projectId, files, yjsBridge } = get();
+    if (role === 'viewer') return;
+    const target = files.find((f) => f.id === nodeId);
+    const isNodeOwner = !target?.ownerId || target.ownerId === localUser.userId;
+    if (!target || (role !== 'owner' && !isNodeOwner)) return;
     const removed = collectDescendantIds(nodeId, files);
     removed.forEach((id) => deletedNodeIds.add(id));
     yjsBridge?.deleteFiles(Array.from(removed));
@@ -1195,8 +1251,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   updateCollaboratorRole: async (targetEmailOrId, role) => {
-    const projectId = get().projectId;
+    if (get().actualProjectRole !== 'owner') {
+      return { ok: false, error: 'Only the project owner can change collaborator roles.' };
+    }
+    const { projectId, collaborators, yjsBridge } = get();
     const isEmail = targetEmailOrId.includes('@');
+    const matched = collaborators.find(
+      (c) =>
+        c.email.toLowerCase() === targetEmailOrId.toLowerCase() ||
+        c.userId === targetEmailOrId,
+    );
+    if (matched?.role === 'owner' || role === 'owner') {
+      return { ok: false, error: 'Project owner role cannot be reassigned here.' };
+    }
     set((state) => ({
       collaborators: state.collaborators.map((c) =>
         c.email.toLowerCase() === targetEmailOrId.toLowerCase() ||
@@ -1205,6 +1272,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           : c,
       ),
     }));
+
+    if (matched?.userId) {
+      yjsBridge?.setCollaboratorRole(matched.userId, role);
+    }
+    if (matched?.email) {
+      yjsBridge?.setCollaboratorRole(matched.email.toLowerCase(), role);
+    }
 
     if (!getStoredAuthToken()) return { ok: true };
     try {
@@ -1231,7 +1305,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   removeProjectCollaborator: async (targetEmailOrId) => {
-    const projectId = get().projectId;
+    if (get().actualProjectRole !== 'owner') {
+      return { ok: false, error: 'Only the project owner can remove collaborators.' };
+    }
+    const { projectId, collaborators, yjsBridge } = get();
+    const matched = collaborators.find(
+      (c) =>
+        c.email.toLowerCase() === targetEmailOrId.toLowerCase() ||
+        c.userId === targetEmailOrId,
+    );
     set((state) => ({
       collaborators: state.collaborators.filter(
         (c) =>
@@ -1239,6 +1321,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           c.userId !== targetEmailOrId,
       ),
     }));
+
+    if (matched?.userId) {
+      yjsBridge?.setCollaboratorRole(matched.userId, 'revoked');
+    }
+    if (matched?.email) {
+      yjsBridge?.setCollaboratorRole(matched.email.toLowerCase(), 'revoked');
+    }
 
     if (!getStoredAuthToken()) return { ok: true };
     try {
