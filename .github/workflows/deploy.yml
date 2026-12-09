@@ -3,6 +3,7 @@ name: Auto Deploy (Render + Vercel)
 on:
   push:
     branches:
+      - main
       - feat/full-stack-auth-judge0-docker
       - yjs-integrated
   workflow_dispatch:
