@@ -91,16 +91,84 @@ function slugifyProject(name: string): string {
   return slug || 'devsync-workspace';
 }
 
+function stageNodesInLocalWorkspace(
+  projectSlug: string,
+  newNodes: FileNode[],
+  newContents: Record<string, string>,
+  activeFileIdOverride?: string | null,
+): void {
+  const key = `devsync:workspace:${projectSlug}`;
+  let existingFiles: FileNode[] = [];
+  let existingContents: Record<string, string> = {};
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        files?: FileNode[];
+        fileContents?: Record<string, string>;
+      };
+      if (Array.isArray(parsed.files)) existingFiles = parsed.files;
+      if (parsed.fileContents && typeof parsed.fileContents === 'object') {
+        existingContents = parsed.fileContents;
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
+  const byId = new Map<string, FileNode>(existingFiles.map((f) => [f.id, f]));
+  for (const node of newNodes) {
+    byId.set(node.id, node);
+  }
+  const mergedFiles = Array.from(byId.values());
+  const mergedContents = { ...existingContents, ...newContents };
+
+  try {
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ files: mergedFiles, fileContents: mergedContents }),
+    );
+  } catch {
+    // Ignore storage write errors
+  }
+
+  const store = useWorkspaceStore.getState();
+  if (store.projectId === projectSlug) {
+    const storeById = new Map<string, FileNode>(store.files.map((f) => [f.id, f]));
+    for (const node of newNodes) {
+      storeById.set(node.id, node);
+    }
+    const nextExpanded = Array.from(
+      new Set([
+        ...store.expandedFolderIds,
+        ...newNodes.filter((n) => n.type === 'folder').map((n) => n.id),
+      ]),
+    );
+    const nextOpenTabs = activeFileIdOverride
+      ? Array.from(new Set([...store.openTabIds, activeFileIdOverride]))
+      : store.openTabIds;
+    useWorkspaceStore.setState({
+      files: Array.from(storeById.values()),
+      fileContents: { ...store.fileContents, ...newContents },
+      expandedFolderIds: nextExpanded,
+      openTabIds: nextOpenTabs,
+      activeFileId: activeFileIdOverride ?? store.activeFileId,
+    });
+  }
+}
+
 export function WorkspaceWelcomePage() {
   const navigate = useNavigate();
   const activeProjectId = useWorkspaceStore((s) => s.projectId);
   const localUser = useWorkspaceStore((s) => s.localUser);
   const setLocalUser = useWorkspaceStore((s) => s.setLocalUser);
-  const createNode = useWorkspaceStore((s) => s.createNode);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('project');
   const [modalInput, setModalInput] = useState('');
+  const [targetProjectSlug, setTargetProjectSlug] = useState('');
+  const [modalBusy, setModalBusy] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectListItem[]>(() =>
     readLocalProjects(),
   );
@@ -299,8 +367,46 @@ export function WorkspaceWelcomePage() {
   const openModal = (mode: ModalMode) => {
     setModalMode(mode);
     setModalInput('');
+    setModalError(null);
+    setModalBusy(false);
+    const defaultSlug =
+      projects.find((p) => p.targetProjectId === activeProjectId)?.targetProjectId ||
+      projects[0]?.targetProjectId ||
+      '';
+    setTargetProjectSlug(defaultSlug);
     setModalOpen(true);
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && modalOpen) {
+        setModalOpen(false);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (inEditable || !(e.ctrlKey || e.metaKey)) return;
+
+      const lower = e.key.toLowerCase();
+      if (e.shiftKey && lower === 'p') {
+        e.preventDefault();
+        openModal('project');
+      } else if (e.shiftKey && lower === 'n') {
+        e.preventDefault();
+        openModal('folder');
+      } else if (!e.shiftKey && lower === 'n') {
+        e.preventDefault();
+        openModal('file');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   useEffect(() => {
     if (modalOpen) {
@@ -310,97 +416,277 @@ export function WorkspaceWelcomePage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const val = modalInput.trim();
-    if (!val) return;
+    if (modalBusy) return;
+    const rawVal = modalInput.trim();
+    if (!rawVal) return;
 
-    let targetId =
-      modalMode === 'project'
-        ? slugifyProject(val)
-        : projects.find((p) => p.targetProjectId === activeProjectId)?.targetProjectId ||
-          projects[0]?.targetProjectId ||
-          activeProjectId;
+    setModalError(null);
+    setModalBusy(true);
 
-    if (modalMode === 'project') {
-      try {
+    try {
+      if (modalMode === 'project') {
+        let targetId = slugifyProject(rawVal);
+        let createdId = `project-${Date.now()}`;
+        let createdName = rawVal;
+        let ownerId = localUser.userId;
+        let ownerEmail = userEmail.toLowerCase();
+
+        if (getStoredAuthToken()) {
+          try {
+            const created = await apiFetch<{
+              project: {
+                id: string;
+                slug: string;
+                name: string;
+                ownerId?: string;
+                ownerEmail?: string;
+              };
+            }>('/api/projects', {
+              method: 'POST',
+              body: JSON.stringify({ name: rawVal }),
+            });
+            if (created.project?.slug) {
+              targetId = created.project.slug;
+              createdId = created.project.id || createdId;
+              createdName = created.project.name || rawVal;
+              ownerId = created.project.ownerId || ownerId;
+              ownerEmail = (created.project.ownerEmail || ownerEmail).toLowerCase();
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : '';
+            if (/401|not authenticated/i.test(msg)) {
+              clearAuthSession();
+              navigate('/login', { replace: true });
+              return;
+            }
+            // Fall back cleanly if offline
+          }
+        }
+
+        const newItem: ProjectListItem = {
+          id: createdId,
+          name: createdName,
+          ownerId,
+          ownerEmail,
+          devsLabel: '1 dev',
+          icon: 'folder',
+          isPrimaryIcon: true,
+          targetProjectId: targetId,
+        };
+
+        setProjects((prev) => {
+          const next = [
+            newItem,
+            ...prev.filter((p) => p.targetProjectId !== targetId),
+          ];
+          writeLocalProjects(next);
+          return next;
+        });
+        setModalOpen(false);
+        navigate(`/workspace/${encodeURIComponent(targetId)}`);
+        return;
+      }
+
+      // Create file or folder (supporting nested paths like src/index.ts or src/components)
+      const segments = rawVal
+        .replace(/\\/g, '/')
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (segments.length === 0) return;
+
+      let targetId =
+        targetProjectSlug ||
+        projects.find((p) => p.targetProjectId === activeProjectId)?.targetProjectId ||
+        projects[0]?.targetProjectId ||
+        '';
+      let matchedProj = projects.find((p) => p.targetProjectId === targetId);
+
+      const ensureRemoteProject = async (projName: string, existingItem?: ProjectListItem) => {
         const created = await apiFetch<{
-          project: { id: string; slug: string; name: string };
+          project: {
+            id: string;
+            slug: string;
+            name: string;
+            ownerId?: string;
+            ownerEmail?: string;
+          };
         }>('/api/projects', {
           method: 'POST',
-          body: JSON.stringify({ name: val }),
+          body: JSON.stringify({ name: projName }),
         });
-        if (created.project?.slug) {
-          targetId = created.project.slug;
-        }
-      } catch {
-        // Continue locally if user is not signed in via JWT session
-      }
-    } else {
-      if (projects.length === 0) {
-        try {
-          const createdProj = await apiFetch<{
-            project: { id: string; slug: string; name: string };
-          }>('/api/projects', {
-            method: 'POST',
-            body: JSON.stringify({ name: 'DevSync Workspace' }),
-          });
-          if (createdProj.project?.slug) {
-            targetId = createdProj.project.slug;
-          }
-        } catch {
-          // Continue with activeProjectId if unauthenticated
-        }
-      }
-
-      const id = `${modalMode}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const meta = modalMode === 'file' ? getLanguageMeta(val) : null;
-      const initialTemplate =
-        modalMode === 'file' ? getBoilerplateForFilename(val) : '';
-      const node: FileNode = {
-        id,
-        name: val,
-        type: modalMode,
-        parentId: null,
-        language: meta?.supportedLanguage,
-        updatedAt: new Date().toISOString(),
-        ownerId: localUser.userId,
-        ownerName: localUser.name,
-        removedUserIds: [],
+        const newSlug = created.project.slug;
+        const projItem: ProjectListItem = {
+          id: created.project.id,
+          name: created.project.name || projName,
+          ownerId: created.project.ownerId || localUser.userId,
+          ownerEmail: (created.project.ownerEmail || userEmail).toLowerCase(),
+          devsLabel: '1 dev',
+          icon: 'folder',
+          isPrimaryIcon: true,
+          targetProjectId: newSlug,
+        };
+        setProjects((prev) => {
+          const filtered = existingItem
+            ? prev.filter((p) => p.id !== existingItem.id && p.targetProjectId !== newSlug)
+            : prev.filter((p) => p.targetProjectId !== newSlug);
+          const next = [projItem, ...filtered];
+          writeLocalProjects(next);
+          return next;
+        });
+        return newSlug;
       };
 
+      if (!targetId) {
+        if (getStoredAuthToken()) {
+          try {
+            targetId = await ensureRemoteProject('DevSync Workspace');
+          } catch {
+            targetId = 'devsync-workspace';
+          }
+        } else {
+          targetId = 'devsync-workspace';
+        }
+        if (!projects.some((p) => p.targetProjectId === targetId)) {
+          const fallbackItem: ProjectListItem = {
+            id: `project-${Date.now()}`,
+            name: 'DevSync Workspace',
+            ownerId: localUser.userId,
+            ownerEmail: userEmail.toLowerCase(),
+            devsLabel: '1 dev',
+            icon: 'folder',
+            isPrimaryIcon: true,
+            targetProjectId: targetId,
+          };
+          setProjects((prev) => {
+            const next = [fallbackItem, ...prev];
+            writeLocalProjects(next);
+            return next;
+          });
+        }
+      }
+
+      // Read any existing cached nodes in this workspace to reuse matching parent folders
+      let existingFiles: FileNode[] = [];
       try {
-        await apiFetch(`/api/projects/${encodeURIComponent(targetId)}/files`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            node,
-            ...(modalMode === 'file' ? { content: initialTemplate } : {}),
-          }),
-        });
+        const rawCache = window.localStorage.getItem(`devsync:workspace:${targetId}`);
+        if (rawCache) {
+          const parsed = JSON.parse(rawCache) as { files?: FileNode[] };
+          if (Array.isArray(parsed.files)) existingFiles = parsed.files;
+        }
       } catch {
-        // Fall back to in-memory creation when offline
-        createNode(val, modalMode, null);
+        // Ignore storage read errors
       }
+
+      const now = new Date().toISOString();
+      const createdNodes: FileNode[] = [];
+      const createdContents: Record<string, string> = {};
+      let parentId: string | null = null;
+      let createdLeafFileId: string | null = null;
+
+      const folderCount =
+        modalMode === 'folder' ? segments.length : Math.max(0, segments.length - 1);
+
+      for (let i = 0; i < folderCount; i++) {
+        const folderName = segments[i];
+        const existingFolder = existingFiles.find(
+          (f) => f.type === 'folder' && f.parentId === parentId && f.name === folderName,
+        );
+        if (existingFolder) {
+          parentId = existingFolder.id;
+          continue;
+        }
+        const folderId = `folder-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`;
+        const folderNode: FileNode = {
+          id: folderId,
+          name: folderName,
+          type: 'folder',
+          parentId,
+          updatedAt: now,
+          ownerId: localUser.userId,
+          ownerName: localUser.name,
+          removedUserIds: [],
+          visibility: 'shared',
+        };
+        createdNodes.push(folderNode);
+        existingFiles.push(folderNode);
+        parentId = folderId;
+      }
+
+      if (modalMode === 'file') {
+        const fileName = segments[segments.length - 1];
+        const fileId = `file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const meta = getLanguageMeta(fileName);
+        const initialTemplate = getBoilerplateForFilename(fileName);
+        const fileNode: FileNode = {
+          id: fileId,
+          name: fileName,
+          type: 'file',
+          parentId,
+          language: meta.supportedLanguage,
+          updatedAt: now,
+          ownerId: localUser.userId,
+          ownerName: localUser.name,
+          removedUserIds: [],
+          visibility: 'shared',
+        };
+        createdNodes.push(fileNode);
+        createdContents[fileId] = initialTemplate;
+        createdLeafFileId = fileId;
+      }
+
+      if (getStoredAuthToken() && createdNodes.length > 0) {
+        try {
+          await apiFetch(`/api/projects/${encodeURIComponent(targetId)}/files/batch`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              files: createdNodes,
+              fileContents: createdContents,
+            }),
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (/project not found/i.test(msg)) {
+            try {
+              targetId = await ensureRemoteProject(
+                matchedProj?.name || targetId,
+                matchedProj,
+              );
+              await apiFetch(`/api/projects/${encodeURIComponent(targetId)}/files/batch`, {
+                method: 'PUT',
+                body: JSON.stringify({
+                  files: createdNodes,
+                  fileContents: createdContents,
+                }),
+              });
+            } catch (retryErr) {
+              const retryMsg = retryErr instanceof Error ? retryErr.message : '';
+              if (/edit access|viewer|403/i.test(retryMsg)) {
+                setModalError(retryMsg);
+                return;
+              }
+            }
+          } else if (/edit access|viewer|403/i.test(msg)) {
+            setModalError(msg);
+            return;
+          }
+        }
+      }
+
+      if (createdNodes.length > 0) {
+        stageNodesInLocalWorkspace(
+          targetId,
+          createdNodes,
+          createdContents,
+          createdLeafFileId,
+        );
+      }
+
+      setModalOpen(false);
+      navigate(`/workspace/${encodeURIComponent(targetId)}`);
+    } finally {
+      setModalBusy(false);
     }
-
-    const newItem: ProjectListItem = {
-      id: `${modalMode}-${Date.now()}`,
-      name: val,
-      ownerId: localUser.userId,
-      ownerEmail: userEmail.toLowerCase(),
-      isNew: true,
-      icon: modalMode === 'file' ? 'description' : 'folder',
-      isPrimaryIcon: true,
-      targetProjectId: targetId,
-    };
-
-    setProjects((prev) => {
-      const next = [newItem, ...prev];
-      if (modalMode === 'project') {
-        writeLocalProjects(next);
-      }
-      return next;
-    });
-    setModalOpen(false);
-    navigate(`/workspace/${encodeURIComponent(targetId)}`);
   };
 
   const handleRenameProject = async (item: ProjectListItem) => {
@@ -956,6 +1242,25 @@ export function WorkspaceWelcomePage() {
               onSubmit={handleSubmit}
               className="flex flex-col gap-gutter-md"
             >
+              {modalMode !== 'project' && projects.length > 0 && (
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold text-on-surface">
+                    Target project
+                  </span>
+                  <select
+                    value={targetProjectSlug}
+                    onChange={(e) => setTargetProjectSlug(e.target.value)}
+                    disabled={modalBusy}
+                    className="w-full px-3.5 py-2.5 rounded-[8px] border border-outline-variant bg-surface-container-lowest text-on-surface font-stitch-mono text-[13px] leading-[20px] font-medium focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.targetProjectId}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="flex flex-col gap-gutter-xs">
                 <span
                   id="modal-input-label"
@@ -968,26 +1273,36 @@ export function WorkspaceWelcomePage() {
                   id="modal-input"
                   type="text"
                   required
+                  disabled={modalBusy}
                   value={modalInput}
                   onChange={(e) => setModalInput(e.target.value)}
                   placeholder={currentConfig.placeholder}
-                  className="w-full px-3.5 py-2.5 rounded-[8px] border border-outline-variant bg-surface-container-lowest text-on-surface font-stitch-mono text-[13px] leading-[20px] font-medium placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-[8px] border border-outline-variant bg-surface-container-lowest text-on-surface font-stitch-mono text-[13px] leading-[20px] font-medium placeholder:text-outline focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:opacity-50"
                 />
               </label>
+              {modalError && (
+                <p className="font-stitch-body text-[12px] text-[#FAD2CF] bg-[#5C1B18]/40 border border-[#F28B82]/40 rounded-[6px] px-2.5 py-1.5">
+                  {modalError}
+                </p>
+              )}
               <div className="flex items-center justify-end gap-gutter-sm">
                 <button
                   id="cancel-modal"
                   type="button"
+                  disabled={modalBusy}
                   onClick={() => setModalOpen(false)}
-                  className="px-gutter-md py-2 rounded-[8px] border border-outline-variant text-on-surface font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold hover:bg-surface-container-low cursor-pointer"
+                  className="px-gutter-md py-2 rounded-[8px] border border-outline-variant text-on-surface font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold hover:bg-surface-container-low cursor-pointer disabled:opacity-50"
                 >
                   <span>Cancel</span>
                 </button>
                 <button
                   type="submit"
-                  className="px-gutter-md py-2 rounded-[8px] bg-primary text-on-primary font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold hover:opacity-90 cursor-pointer"
+                  disabled={modalBusy}
+                  className="px-gutter-md py-2 rounded-[8px] bg-primary text-on-primary font-stitch-label text-[12px] leading-[16px] tracking-[0.2px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50"
                 >
-                  <span id="modal-submit-label">{currentConfig.submit}</span>
+                  <span id="modal-submit-label">
+                    {modalBusy ? 'Creating...' : currentConfig.submit}
+                  </span>
                 </button>
               </div>
             </form>
